@@ -870,6 +870,12 @@ PREPS["office-ui"] = async () => {
   await passwordOnly();
 };
 
+// Letters' own templates: Admin with a password only, past the first-visit tour.
+PREPS["letter-templates"] = async () => {
+  await passwordOnly();
+  await run("UPDATE users SET prefs = ? WHERE email = 'admin@demo.local'", JSON.stringify({ tour: { seen: ["member", "lead", "publication", "manager", "owner", "department", "hr", "finance"] } }));
+};
+
 async function main() {
   const name = process.argv[2]!;
   const prep = PREPS[name];

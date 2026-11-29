@@ -12,7 +12,7 @@ type Tpl = { id: string; title: string; updated_at: string };
 
 // "Your templates" on a tool's start page: a Word, PowerPoint or Excel file (or one of the tool's own files) kept as
 // a template, to start new ones from. Import reads the file in the browser (onImport) and keeps what it gives.
-export function TemplateShelf<T>({ kind, accept, label, onImport, onUse, saveCurrent }: { kind: Kind; accept: string; label: string; onImport: (f: File) => Promise<{ title: string; data: T } | null>; onUse: (data: T, title: string) => void; saveCurrent?: { title: string; data: T } | null }) {
+export function TemplateShelf<T>({ kind, accept, label, onImport, onUse, saveCurrent, onKept, onDeleted }: { kind: Kind; accept: string; label: string; onImport: (f: File) => Promise<{ title: string; data: T } | null>; onUse: (data: T, title: string) => void; saveCurrent?: { title: string; data: T } | null; onKept?: (id: string, title: string, data: T) => void; onDeleted?: (id: string) => void }) {
   const [list, setList] = React.useState<Tpl[] | null>(null);
   const [busy, setBusy] = React.useState<string | null>(null);
   const [del, setDel] = React.useState<Tpl | null>(null);
@@ -24,6 +24,7 @@ export function TemplateShelf<T>({ kind, accept, label, onImport, onUse, saveCur
     const r = await saveFileAction(kind, { title, data });
     if (!r.ok) return toast.error(r.error);
     setList((l) => [{ id: r.data as string, title, updated_at: new Date().toISOString() }, ...(l ?? [])]);
+    onKept?.(r.data as string, title, data);
     toast.success(`"${title}" kept as a template`);
   };
   return (
@@ -105,6 +106,7 @@ export function TemplateShelf<T>({ kind, accept, label, onImport, onUse, saveCur
                 const r = await deleteFileAction(kind, del.id);
                 if (!r.ok) return toast.error(r.error);
                 setList((l) => (l ?? []).filter((x) => x.id !== del.id));
+                onDeleted?.(del.id);
                 setDel(null);
               }}
             >

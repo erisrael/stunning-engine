@@ -301,13 +301,17 @@ function zonesOf(doc: Document): HFZones | null {
       else if (n.localName === "fldChar") {
         const t = attr(n, "fldCharType");
         if (t === "begin") ((state = "instr"), (field = ""));
-        else if (t === "separate") ((text += placeholder(field)), (state = "result"));
-        else if (t === "end") {
+        else if (t === "separate") {
+          // A page, date or title field becomes its placeholder; any other (a link on an email address) keeps its words.
+          const v = placeholder(field);
+          text += v;
+          state = v ? "result" : "none";
+        } else if (t === "end") {
           if (state === "instr") text += placeholder(field);
           state = "none";
         }
       } else if (n.localName === "fldSimple") text += placeholder(attr(n, "instr") ?? "");
-      else if (n.localName === "t" && state === "none" && n.parentElement?.parentElement?.localName !== "fldSimple") text += n.textContent ?? "";
+      else if (n.localName === "t" && state === "none" && !(n.parentElement?.parentElement?.localName === "fldSimple" && placeholder(attr(n.parentElement.parentElement, "instr") ?? ""))) text += n.textContent ?? "";
       else if (n.localName === "tab" && n.parentElement?.localName === "r" && state === "none") text += "\t";
       else if (n.localName === "br" && n.parentElement?.localName === "r" && state === "none") text += "\n";
     }
@@ -459,7 +463,7 @@ export function bandHtml(raw: HFArt, z: HFZones, f: Fields, logoUrl: string, whe
   // Lines left empty (a contact the letterhead does not have) are dropped, not shown as gaps.
   const t = (x: string) => fillText(x, f, page, pages).split("\n").filter((l) => l.trim()).map(esc).join("<br>");
   const logo = a.logo === "brand" ? logoUrl : a.logo;
-  const img = logo && !a.bg ? `<img src="${esc(logo)}" alt="" style="height:${Math.min(a.heightMm - 8, 18)}mm;width:auto;flex:none">` : "";
+  const img = logo ? `<img src="${esc(logo)}" alt="" style="height:${Math.min(a.heightMm - 8, 18)}mm;width:auto;flex:none">` : "";
   const col = (x: string, align: string, grow = 1) => (x.trim() ? `<div style="flex:${grow};text-align:${align};line-height:1.35">${t(x)}</div>` : `<div style="flex:${grow}"></div>`);
   const big = where === "header" && z.left.includes("\n") ? z.left.split("\n") : null;
   const left = big ? `<div style="flex:1;line-height:1.1"><div style="font-size:20pt;font-weight:800;letter-spacing:.5pt">${esc(fillText(big[0]!, f))}</div><div style="font-size:11pt;letter-spacing:1pt;opacity:.9">${big.slice(1).map((x) => esc(fillText(x, f))).join("<br>")}</div></div>` : col(z.left, "left");
@@ -489,7 +493,7 @@ export async function bandPng(raw: HFArt, z: HFZones, f: Fields, logoUrl: string
     }
     let x = 14 * k;
     const logo = a.logo === "brand" ? logoUrl : a.logo;
-    if (logo && !a.bg) {
+    if (logo) {
       const i = await load(logo);
       if (i) {
         const h = Math.min(a.heightMm - 8, 18) * k;
@@ -578,7 +582,7 @@ export function hfDesign(hf: HeaderFooter, where: "header" | "footer", pageW: nu
     ({ id: did(), kind: "text", text: toDesignFields(t), font: "Segoe UI", size, weight, color: ink, align, valign: "middle", lineHeight: 1.3, x, y: 2, w, h: h - 4, rotate: 0, opacity: 1 }) as DElement;
   let left = 14;
   const logo = art?.logo ?? (where === "header" && hf.logo !== "none" ? "brand" : null);
-  if (logo && !art?.bg) {
+  if (logo) {
     const lh = Math.min(h - 6, 20);
     els.push({ id: did(), kind: "image", src: logo === "brand" || logo.startsWith("/") ? "logo" : logo, fit: "contain", x: 14, y: (h - lh) / 2, w: lh, h: lh, rotate: 0, opacity: 1, name: "Logo" } as DElement);
     left += lh + 5;

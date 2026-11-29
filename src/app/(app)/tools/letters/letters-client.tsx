@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { getFileAction, nextLetterRefAction, saveFileAction, saveLetterheadAction } from "@/app/actions/tools";
+import { getFileAction, listFilesAction, nextLetterRefAction, saveFileAction, saveLetterheadAction } from "@/app/actions/tools";
 import { bid, blocksDocx, esc, inlineHtml, logoBytes, printHtml, type Block } from "@/components/app/tools/doc-model";
 import { FileShelf, type SavedFile } from "@/components/app/tools/file-shelf";
 import { downloadBlob, safeName, useOpenFromLink } from "@/components/app/tools/shared";
@@ -27,9 +27,10 @@ import { cn } from "@/lib/utils";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { TemplateShelf } from "@/components/app/tools/template-shelf";
 import { docxToBlocks } from "@/components/app/corr/docx-import";
+import { designFromWord } from "@/components/app/tools/letter-word";
 
-// A Word letter (.docx or .dotx) read as a letter template: the subject, salutation and closing found by their
-// usual words, the rest as the body. The letterhead stays the company's.
+// A Word letter's text for the Write tab: the subject, salutation and closing found by their usual words, the rest
+// as the body. Its look is kept as the template's design (letter-word.ts).
 async function letterFromWord(f: File): Promise<Partial<Letter>> {
   const blocks = await docxToBlocks(f);
   const lines = blocks.flatMap((b) => (b.type === "paragraph" || b.type === "heading" ? [b.text.trim()] : b.type === "list" ? b.items.map((i) => `- ${i}`) : [])).filter(Boolean);
@@ -215,10 +216,30 @@ export function LettersClient({ files: initialFiles, letterhead: initialLh, canE
     if (m === "design" && !l.design) set({ design: buildDesign() });
     setModeRaw(m);
   };
+  // Design mode always has a page to show: a new letter, a saved one or a template without a design gets one.
   React.useEffect(() => {
-    if (startMode === "design" && !l.design) set({ design: buildDesign() });
+    if (canDesign && mode === "design" && !l.design) setL((cur) => (cur.design ? cur : { ...cur, design: buildDesign(cur) }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [mode, l.design]);
+
+  // The person's own templates, first among the design editor's templates.
+  const [mine, setMine] = React.useState<{ id: string; title: string; data: Partial<Letter> }[]>([]);
+  const [shelfOpen, setShelfOpen] = React.useState(false);
+  React.useEffect(() => {
+    if (!canDesign) return;
+    let off = false;
+    void (async () => {
+      const r = await listFilesAction("tpl_letter");
+      if (!r.ok) return;
+      for (const t of (r.data as SavedFile[]).slice(0, 12)) {
+        const f = await getFileAction("tpl_letter", t.id);
+        if (off) return;
+        if (f.ok) setMine((m) => (m.some((x) => x.id === t.id) ? m : [...m, { id: t.id, title: t.title, data: (f.data as { data: Partial<Letter> }).data }]));
+      }
+    })();
+    return () => void (off = true);
+  }, [canDesign]);
+  const myTemplates = mine.map((t) => ({ key: `mine-${t.id}`, label: t.title, hint: `Your template: ${t.title}`, design: () => (t.data.design ? cleanDesign(t.data.design) : buildDesign({ ...blank(lh, author), ...t.data })) }));
 
   const applyTemplate = (t: LetterTemplate) => {
     if ((l.body.trim() || l.design) && !confirm("Replace the letter's text with this template?")) return;
@@ -317,7 +338,7 @@ export function LettersClient({ files: initialFiles, letterhead: initialLh, canE
                 </PopoverContent>
               </Popover>
               <LetterTemplatePicker onPick={applyTemplate} label={tmpl ? `Template: ${tmpl.label}` : "Choose a kind of letter"} />
-              <Popover>
+              <Popover open={shelfOpen} onOpenChange={setShelfOpen}>
                 <PopoverTrigger asChild>
                   <Button size="sm" variant="outline">Your templates</Button>
                 </PopoverTrigger>
@@ -327,10 +348,15 @@ export function LettersClient({ files: initialFiles, letterhead: initialLh, canE
                     accept=".docx,.dotx"
                     label="Import a Word letter (.docx, .dotx)"
                     saveCurrent={{ title: title || l.subject || "Letter template", data: { subject: l.subject, salutation: l.salutation, body: l.body, closing: l.closing, signName: l.signName, signTitle: l.signTitle, cc: l.cc, enclosures: l.enclosures, template: l.template, fields: l.fields, design: l.design ? cleanDesign(l.design) : null, seal: l.seal } }}
-                    onImport={async (f) => ({ title: f.name.replace(/\.[^.]+$/, ""), data: await letterFromWord(f) })}
+                    onImport={async (f) => ({ title: f.name.replace(/\.[^.]+$/, ""), data: { ...(await letterFromWord(f)), design: canDesign ? await designFromWord(f, brandOf(lh), canEditLetterhead) : null } })}
+                    onKept={(tid, name, data) => setMine((m) => [{ id: tid, title: name, data }, ...m])}
+                    onDeleted={(tid) => setMine((m) => m.filter((x) => x.id !== tid))}
                     onUse={(d) => {
                       setId(null);
                       setL({ ...blank(lh, author), ...d, design: d.design ? cleanDesign(d.design) : null });
+                      // A template with its own design opens as it looks.
+                      if (d.design && canDesign && !lockedMode) setModeRaw("design");
+                      setShelfOpen(false);
                     }}
                   />
                 </PopoverContent>
@@ -501,7 +527,7 @@ export function LettersClient({ files: initialFiles, letterhead: initialLh, canE
                 options={{ ...designOpts!, allowModeSwitch: false }}
                 values={values}
                 extras={extras}
-                templates={designGallery(brandOf(lh)).filter((g) => !g.key.startsWith("slide") && g.key !== "post" && g.key !== "card")}
+                templates={[...myTemplates, ...designGallery(brandOf(lh)).filter((g) => !g.key.startsWith("slide") && g.key !== "post" && g.key !== "card")]}
                 title={title}
                 slots
                 mode={mode === "preview" ? "preview" : "design"}

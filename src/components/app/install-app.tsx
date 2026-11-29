@@ -33,7 +33,9 @@ function isIos() {
 
 if (typeof window !== "undefined") {
   window.addEventListener("beforeinstallprompt", (e) => {
-    e.preventDefault();
+    // The browser's own banner is held back only on touch screens, where our card replaces it. On computers there is
+    // nothing to hold back, and doing so logs "Banner not shown" in the console on every page.
+    if (window.matchMedia("(pointer: coarse)").matches) e.preventDefault();
     deferred = e as PromptEvent;
     emit();
   });

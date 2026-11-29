@@ -70,7 +70,7 @@ try {
   await page.getByRole("button", { name: "Insert a table" }).click();
   await page.getByRole("button", { name: "2 by 3" }).click();
   check("a table is inserted from the grid", (await ed.locator("table").count()) >= 2);
-  await page.getByRole("tab", { name: /Read \(as printed\)/ }).click();
+  await page.getByRole("tab", { name: /Page view/ }).click();
   check("what was typed is kept in the document", (await page.getByText("Bold words").count()) >= 1);
   await shot(page, "docs");
 
