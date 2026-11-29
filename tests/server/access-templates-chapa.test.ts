@@ -9,7 +9,7 @@ import { loadUser, permsFor } from "../../src/server/users";
 import * as H from "../../src/server/chapa-hub";
 import { groupKeysFor, saveAccessGrants, grantedCaps } from "../../src/server/access-groups";
 import * as CT from "../../src/server/company-templates";
-import { originOf } from "../../src/lib/chapa";
+import { originOf, withNoorAppEmail } from "../../src/lib/chapa";
 import { saveToolsAccess, toolsConfig, toolsFor } from "../../src/server/tools";
 
 let pass = 0;
@@ -24,7 +24,8 @@ async function main() {
   const admin = await by("admin@demo.local");
 
   // ---- Chapa -------------------------------------------------------------------------------------------------
-  check("an email matching the Noor app's is from the Noor app", originOf("Noor@Gmail.com", ["noor@gmail.com"]) === "noor" && originOf("abebe@gmail.com", ["noor@gmail.com"]) === "donation" && originOf(null, ["noor@gmail.com"]) === "donation");
+  check("an email matching the Noor app's is from the Noor app", originOf("NoorStudent@Gmail.com", ["noorstudent@gmail.com"]) === "noor" && originOf("abebe@gmail.com", ["noorstudent@gmail.com"]) === "donation" && originOf(null, ["noorstudent@gmail.com"]) === "donation");
+  check("noorstudent@gmail.com is always a Noor payment, even if Admin left it out", withNoorAppEmail(["other@x.com"]).includes("noorstudent@gmail.com") && originOf("noorstudent@gmail.com", withNoorAppEmail([])) === "noor");
   check("a * in the rule matches anything", originOf("x1@noor.app", ["*@noor.app"]) === "noor");
   const acct = uid();
   const t0 = new Date(Date.now() - 2 * 3600e3).toISOString();
@@ -32,16 +33,16 @@ async function main() {
   const tx = (phone: string | null, email: string | null, status: string, name: string) =>
     run("INSERT INTO chapa_transactions (account_id, tx_ref, amount, currency, method, status, first_name, phone, email, created_at, updated_at) VALUES (?, ?, 500, 'ETB', 'telebirr', ?, ?, ?, ?, ?, ?)", acct, uid(), status, name, phone, email, t0, t0);
   // Five Noor payers, all with the app's email; only Aster paid.
-  await tx("0911000001", "noor@gmail.com", "success", "Aster");
-  await tx("0911000002", "noor@gmail.com", "failed", "Bekele");
-  await tx("0911000003", "noor@gmail.com", "failed", "Chaltu");
-  await tx("0911000004", "noor@gmail.com", "pending", "Dawit");
+  await tx("0911000001", "noorstudent@gmail.com", "success", "Aster");
+  await tx("0911000002", "noorstudent@gmail.com", "failed", "Bekele");
+  await tx("0911000003", "noorstudent@gmail.com", "failed", "Chaltu");
+  await tx("0911000004", "noorstudent@gmail.com", "pending", "Dawit");
   // Elias failed on Noor, but donated on the website under the same phone.
-  await tx("0911000005", "noor@gmail.com", "failed", "Elias");
+  await tx("0911000005", "noorstudent@gmail.com", "failed", "Elias");
   await tx("0911000005", "elias@example.com", "success", "Elias");
   // Feven failed and later paid on Noor with the same phone: she has paid.
-  await tx("0911000006", "noor@gmail.com", "failed", "Feven");
-  await tx("+251911000006", "noor@gmail.com", "success", "Feven");
+  await tx("0911000006", "noorstudent@gmail.com", "failed", "Feven");
+  await tx("+251911000006", "noorstudent@gmail.com", "success", "Feven");
   // A donor with no phone.
   await tx(null, "donor@example.com", "success", "Genet");
 

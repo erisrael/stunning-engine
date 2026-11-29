@@ -15,6 +15,7 @@ import {
   CHAPA_STATUS_LABEL,
   CHAPA_ORIGIN_LABEL,
   cleanOriginPatterns,
+  withNoorAppEmail,
   originOf,
   type ChapaOrigin,
   type ChapaAction,
@@ -57,7 +58,7 @@ export async function chapaSettings(): Promise<ChapaSettings> {
   const s = parseJson<Partial<ChapaSettings>>(row?.value ?? "{}", {});
   const access: ChapaSettings["access"] = { "*": { ...DEFAULT_CHAPA_SETTINGS.access["*"] } };
   for (const [k, v] of Object.entries(s.access ?? {})) access[k] = { ...(access[k] ?? {}), ...v };
-  const noorEmails = s.origins ? cleanOriginPatterns(s.origins.noorEmails) : DEFAULT_CHAPA_SETTINGS.origins.noorEmails;
+  const noorEmails = withNoorAppEmail(s.origins ? cleanOriginPatterns(s.origins.noorEmails) : DEFAULT_CHAPA_SETTINGS.origins.noorEmails);
   return { rules: { ...DEFAULT_CHAPA_SETTINGS.rules, ...(s.rules ?? {}) }, origins: { noorEmails }, access };
 }
 
@@ -75,7 +76,7 @@ export async function saveChapaSettings(user: AppUser, input: ChapaSettings) {
     dedupeHours: Math.min(720, Math.max(1, Math.round(Number(input.rules?.dedupeHours) || 24))),
     defaultSyncMinutes: Math.min(1440, Math.max(5, Math.round(Number(input.rules?.defaultSyncMinutes) || 15))),
   };
-  const origins = { noorEmails: cleanOriginPatterns(input.origins?.noorEmails) };
+  const origins = { noorEmails: withNoorAppEmail(cleanOriginPatterns(input.origins?.noorEmails)) };
   const access: ChapaSettings["access"] = {};
   for (const [biz, acts] of Object.entries(input.access ?? {})) {
     access[biz] = {};

@@ -103,7 +103,7 @@ export type ChapaSettings = {
 export const CHAPA_ROLES = ["admin", "finance_manager", "accountant", "owner", "support"] as const;
 export const DEFAULT_CHAPA_SETTINGS: ChapaSettings = {
   rules: { pendingMinutes: 30, autoSendTime: null, dedupeHours: 24, defaultSyncMinutes: 15 },
-  origins: { noorEmails: ["noor@gmail.com"] },
+  origins: { noorEmails: ["noorstudent@gmail.com"] },
   access: {
     "*": {
       view: { enabled: true, roles: ["admin", "finance_manager", "accountant", "owner"] },
@@ -135,6 +135,9 @@ export const cleanOriginPatterns = (v: unknown) =>
     .map((x) => String(x).trim().toLowerCase())
     .filter((x) => /^[a-z0-9._%+*@-]{3,120}$/.test(x))
     .slice(0, 20);
+// The Noor app pays with this email: it is always a Noor subscription payment, whatever Admin saved.
+export const NOOR_APP_EMAIL = "noorstudent@gmail.com";
+export const withNoorAppEmail = (patterns: string[]) => (patterns.includes(NOOR_APP_EMAIL) ? patterns : [NOOR_APP_EMAIL, ...patterns]);
 export function originOf(email: string | null | undefined, patterns: string[]): ChapaOrigin {
   const e = String(email ?? "").trim().toLowerCase();
   if (!e) return "donation";
