@@ -13,6 +13,7 @@ import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMe
 import { EmptyState, MetricCard } from "@/components/app/primitives";
 import { StatusStrip } from "@/components/app/page-kit";
 import { cn } from "@/lib/utils";
+import { openExport, tableFromCsv, tableOf } from "@/components/app/export/rich-export";
 import * as A from "@/app/actions/cms-archives";
 import type { compareSnapshot, snapshotDetail, snapshotRecords } from "@/server/cms-archives";
 import { bytes } from "./archives-view";
@@ -237,19 +238,23 @@ function RecordsTab({ detail }: { detail: Detail }) {
           size="sm"
           variant="outline"
           disabled={exporting || !data?.total}
-          onClick={async () => {
-            setExporting(true);
-            const r = await A.exportSnapshotAction(detail.id, f, cols);
-            setExporting(false);
-            if (!r.ok) return void toast.error(r.error);
-            const url = URL.createObjectURL(new Blob([r.data!.csv], { type: "text/csv;charset=utf-8" }));
-            const a = document.createElement("a");
-            a.href = url;
-            a.download = r.data!.fileName;
-            a.click();
-            URL.revokeObjectURL(url);
-            toast.success(`${r.data!.rows.toLocaleString()} records exported`);
-          }}
+          onClick={() =>
+            openExport({
+              title: `Noor snapshot`,
+              sources: {
+                filtered: {
+                  count: data?.total ?? null,
+                  load: async () => {
+                    setExporting(true);
+                    const r = await A.exportSnapshotAction(detail.id, f, cols);
+                    setExporting(false);
+                    if (!r.ok) throw new Error(r.error);
+                    return tableFromCsv(r.data!.csv);
+                  },
+                },
+              },
+            })
+          }
           data-snapshot-export
         >
           {exporting ? <Loader2Icon className="animate-spin" /> : <DownloadIcon />} Export CSV

@@ -14,6 +14,7 @@ import { isManager, userDirectory } from "@/server/users";
 import { ChatKeyBootstrap } from "./chat/secure";
 import { CallLayer } from "@/components/app/call-layer";
 import { StickyNotes } from "@/components/app/sticky-notes";
+import { RichExportHost } from "@/components/app/export/rich-export";
 import { reportDepartments } from "@/server/owners";
 import { myCustomDepartments } from "@/server/departments";
 import { can } from "@/server/users";
@@ -179,6 +180,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         )}
         <Topbar user={{ name: viewer.name, email: viewer.email, roles: viewer.allRoles, avatar: avatars[viewer.id] ?? null }} activeRole={viewer.activeRole} unread={counts.notifications} chatUnread={counts.chat} assistant={assistantOn} fun={funOn} qrScan={qrScan} sticky={!!tools?.apps.some((a) => a.key === "notes")} />
         {!!tools?.apps.some((a) => a.key === "notes") && <StickyNotes />}
+        <RichExportHost />
         <OfflineCheckinSync />
         {!viewer.previewBy && <AskAnywhere />}
         <GeofenceWatch />

@@ -4483,6 +4483,23 @@ CREATE TABLE IF NOT EXISTS tool_files (
   deleted_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_tool_files_user ON tool_files(user_id, kind, deleted_at, updated_at);
+-- Company templates: letter templates, headers and footers (and later documents, slides and sheets) that Admin
+-- keeps for everyone. audience: group keys (access-groups.ts) who see it; empty = everyone with the tool.
+CREATE TABLE IF NOT EXISTS tool_company_templates (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  title TEXT NOT NULL,
+  data TEXT NOT NULL DEFAULT '{}',
+  audience TEXT NOT NULL DEFAULT '[]',
+  is_default INTEGER NOT NULL DEFAULT 0,
+  sort INTEGER NOT NULL DEFAULT 0,
+  created_by TEXT,
+  updated_by TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  deleted_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_tool_company_templates ON tool_company_templates(kind, deleted_at, sort);
 -- The private calendar feed: only the token's hash is looked up; the sealed token lets the owner see the link again.
 CREATE TABLE IF NOT EXISTS tool_calendar_tokens (
   user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,

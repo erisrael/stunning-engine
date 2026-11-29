@@ -13,6 +13,10 @@ import {
   phoneKey,
   chapaMethodLabel,
   CHAPA_STATUS_LABEL,
+  CHAPA_ORIGIN_LABEL,
+  cleanOriginPatterns,
+  originOf,
+  type ChapaOrigin,
   type ChapaAction,
   type ChapaActionRule,
   type ChapaSettings,
@@ -53,7 +57,14 @@ export async function chapaSettings(): Promise<ChapaSettings> {
   const s = parseJson<Partial<ChapaSettings>>(row?.value ?? "{}", {});
   const access: ChapaSettings["access"] = { "*": { ...DEFAULT_CHAPA_SETTINGS.access["*"] } };
   for (const [k, v] of Object.entries(s.access ?? {})) access[k] = { ...(access[k] ?? {}), ...v };
-  return { rules: { ...DEFAULT_CHAPA_SETTINGS.rules, ...(s.rules ?? {}) }, access };
+  const noorEmails = s.origins ? cleanOriginPatterns(s.origins.noorEmails) : DEFAULT_CHAPA_SETTINGS.origins.noorEmails;
+  return { rules: { ...DEFAULT_CHAPA_SETTINGS.rules, ...(s.rules ?? {}) }, origins: { noorEmails }, access };
+}
+
+// SQL telling a Noor app payment from a website donation by its email (see ChapaSettings.origins).
+function noorSql(patterns: string[], alias = "t") {
+  if (!patterns.length) return { sql: "FALSE", args: [] as Param[] };
+  return { sql: `(${patterns.map(() => `LOWER(COALESCE(${alias}.email,'')) LIKE ?`).join(" OR ")})`, args: patterns.map((p) => p.replace(/[%_]/g, (c) => `\\${c}`).replace(/\*/g, "%")) as Param[] };
 }
 
 export async function saveChapaSettings(user: AppUser, input: ChapaSettings) {
@@ -64,6 +75,7 @@ export async function saveChapaSettings(user: AppUser, input: ChapaSettings) {
     dedupeHours: Math.min(720, Math.max(1, Math.round(Number(input.rules?.dedupeHours) || 24))),
     defaultSyncMinutes: Math.min(1440, Math.max(5, Math.round(Number(input.rules?.defaultSyncMinutes) || 15))),
   };
+  const origins = { noorEmails: cleanOriginPatterns(input.origins?.noorEmails) };
   const access: ChapaSettings["access"] = {};
   for (const [biz, acts] of Object.entries(input.access ?? {})) {
     access[biz] = {};
@@ -80,7 +92,7 @@ export async function saveChapaSettings(user: AppUser, input: ChapaSettings) {
   }
   await run(
     "INSERT INTO settings (key, value, updated_at, updated_by) VALUES ('cfg.chapa', ?, ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by",
-    JSON.stringify({ rules, access }),
+    JSON.stringify({ rules, origins, access }),
     nowIso(),
     user.id,
   );
@@ -646,6 +658,8 @@ export type TxFilter = {
   biz?: string | null; q?: string; status?: string[]; from?: string; until?: string; currency?: string; type?: string[]; method?: string[]; limit?: number;
   // Update 1.2: a time of day on the first and last day (HH:mm, Addis Ababa), the customer, and the reference.
   fromTime?: string; untilTime?: string; customer?: string; ref?: string;
+  // The Noor app or website donations (both when empty), and chosen payments only (business id and reference).
+  origin?: ChapaOrigin[]; refs?: string[];
 };
 type TxRow = {
   account_id: string; business: string; mode: string; tx_ref: string; ref_id: string | null; amount: number; charge: number; currency: string; method: string | null; type: string | null; status: string;
@@ -677,6 +691,16 @@ async function where(user: AppUser, f: TxFilter, action: ChapaAction = "view") {
   if (f.type?.length) w.push(`t.type IN (${f.type.map(() => "?").join(",")})`), a.push(...f.type);
   if (f.method?.length) w.push(`(${f.method.map(() => "LOWER(COALESCE(t.method,'')) LIKE ?").join(" OR ")})`), a.push(...f.method.map((m) => `%${m.toLowerCase().replace(/[^a-z]/g, "")}%`));
   if (f.currency) w.push("t.currency = ?"), a.push(f.currency.toUpperCase());
+  const patterns = (await chapaSettings()).origins.noorEmails;
+  const origins = (f.origin ?? []).filter((o) => o === "noor" || o === "donation");
+  if (origins.length === 1) {
+    const n = noorSql(patterns);
+    w.push(origins[0] === "noor" ? n.sql : `NOT ${n.sql}`), a.push(...n.args);
+  }
+  if (f.refs?.length) {
+    const refs = f.refs.slice(0, 5000);
+    w.push(`t.tx_ref IN (${refs.map(() => "?").join(",")})`), a.push(...refs);
+  }
   if (f.q?.trim()) {
     const q = f.q.trim().toLowerCase();
     const like = `%${q}%`;
@@ -686,15 +710,16 @@ async function where(user: AppUser, f: TxFilter, action: ChapaAction = "view") {
     if (digits.length >= 4) a.push(`%${digits.slice(-9)}%`);
     if (/^\d+(\.\d+)?$/.test(q)) a.push(Number(q));
   }
-  return { sql: w.join(" AND "), args: a, biz };
+  return { sql: w.join(" AND "), args: a, biz, patterns };
 }
+const withOrigin = (patterns: string[]) => (t: ChapaTx): ChapaTx => ({ ...t, origin: originOf(t.email, patterns) });
 const TX_SELECT = "SELECT t.*, a.name AS business, a.mode FROM chapa_transactions t JOIN chapa_accounts a ON a.id = t.account_id";
 
 export async function listChapaTx(user: AppUser, f: TxFilter, action: ChapaAction = "view") {
   const w = await where(user, f, action);
   const rows = await all<TxRow>(`${TX_SELECT} WHERE ${w.sql} ORDER BY t.created_at DESC LIMIT ?`, ...w.args, Math.min(500_000, f.limit ?? 2000));
   const totals = await all<{ currency: string; status: string; n: number; sum: number }>(`SELECT t.currency, t.status, COUNT(*) AS n, SUM(t.amount) AS sum FROM chapa_transactions t WHERE ${w.sql} GROUP BY t.currency, t.status`, ...w.args);
-  return { rows: rows.map(toTx), totals: totals.map((t) => ({ currency: t.currency, status: t.status, n: Number(t.n), sum: Number(t.sum) })), businesses: w.biz.map((b) => ({ id: b.id, name: b.name })) };
+  return { rows: rows.map(toTx).map(withOrigin(w.patterns)), totals: totals.map((t) => ({ currency: t.currency, status: t.status, n: Number(t.n), sum: Number(t.sum) })), businesses: w.biz.map((b) => ({ id: b.id, name: b.name })) };
 }
 
 // Update 1.2: one page of the filtered transactions, sorted and counted by the database, with the summary cards for
@@ -711,6 +736,14 @@ export async function chapaTxPage(user: AppUser, f: TxPageInput) {
   const dir = f.dir === "asc" ? "ASC" : "DESC";
   const groups = await all<{ currency: string; status: string; n: number | string; sum: number | string | null; fees: number | string | null }>(`SELECT t.currency, t.status, COUNT(*) AS n, SUM(t.amount) AS sum, SUM(t.charge) AS fees FROM chapa_transactions t WHERE ${w.sql} GROUP BY t.currency, t.status`, ...w.args);
   const total = groups.reduce((a, g) => a + Number(g.n), 0);
+  // The same payments split by origin: the Noor app and website donations.
+  const n = noorSql(w.patterns);
+  const byOriginRows = await all<{ noor: boolean | number; currency: string; n: number | string; paid: number | string; paid_sum: number | string | null }>(
+    `SELECT ${n.sql} AS noor, t.currency, COUNT(*) AS n, SUM(CASE WHEN t.status = 'success' THEN 1 ELSE 0 END) AS paid, SUM(CASE WHEN t.status = 'success' THEN t.amount ELSE 0 END) AS paid_sum FROM chapa_transactions t WHERE ${w.sql} GROUP BY 1, t.currency`,
+    ...n.args,
+    ...w.args,
+  );
+  const byOrigin = byOriginRows.map((r) => ({ origin: (r.noor === true || Number(r.noor) === 1 ? "noor" : "donation") as ChapaOrigin, currency: r.currency, count: Number(r.n), paid: Number(r.paid), paidAmount: Number(r.paid_sum ?? 0) }));
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const page = Math.min(pages, Math.max(1, Math.round(Number(f.page) || 1)));
   const rows = await all<TxRow>(`${TX_SELECT} WHERE ${w.sql} ORDER BY ${sort} ${dir} NULLS LAST, t.created_at DESC, t.tx_ref LIMIT ? OFFSET ?`, ...w.args, pageSize, (page - 1) * pageSize);
@@ -736,7 +769,7 @@ export async function chapaTxPage(user: AppUser, f: TxPageInput) {
   const state = w.biz.length ? await all<{ id: string; name: string; backfilled_at: string | null; health: string; last_error: string | null; last_ok_sync_at: string | null }>(`SELECT id, name, backfilled_at, health, last_error, last_ok_sync_at FROM chapa_accounts WHERE id IN (${w.biz.map(() => "?").join(",")})`, ...w.biz.map((b) => b.id)) : [];
   const partial = state.filter((b) => !b.backfilled_at || b.health === "error" || b.health === "partial").map((b) => ({ id: b.id, name: b.name, reason: b.health === "error" ? `the last sync failed${b.last_error ? ` (${b.last_error.slice(0, 120)})` : ""}` : !b.backfilled_at ? "its history has not been read completely" : (b.last_error ?? "the last sync was partial") }));
   const lastSync = state.map((b) => b.last_ok_sync_at).filter(Boolean).sort()[0] ?? null;
-  return { rows: rows.map(toTx), total, page, pages, pageSize, summary: [...by.values()].sort((a, b) => b.total - a.total), businesses: w.biz.map((b) => ({ id: b.id, name: b.name })), partial, lastSync };
+  return { rows: rows.map(toTx).map(withOrigin(w.patterns)), total, page, pages, pageSize, summary: [...by.values()].sort((a, b) => b.total - a.total), businesses: w.biz.map((b) => ({ id: b.id, name: b.name })), partial, lastSync, byOrigin };
 }
 
 // Saved filters of the Transactions page: a person's own, and those Admin shares with everyone.
@@ -911,24 +944,32 @@ export type ChapaCustomerOutcome = "paid_first" | "recovered" | "failed_only" | 
 export const CHAPA_OUTCOME_LABEL: Record<ChapaCustomerOutcome, string> = { paid_first: "Paid first time", recovered: "Paid after failing", failed_only: "Never paid", pending_only: "Pending only" };
 // callList: only the people still to call (never paid or only pending), each person once, and nobody who paid
 // under another phone, email or business.
-export type ChapaCustomerFilter = { biz?: string | null; q?: string; from?: string; until?: string; method?: string[]; outcome?: ChapaCustomerOutcome[]; sort?: "recent" | "paid" | "failed" | "name"; callList?: boolean };
+export type ChapaCustomerFilter = { biz?: string | null; q?: string; from?: string; until?: string; method?: string[]; outcome?: ChapaCustomerOutcome[]; sort?: "recent" | "paid" | "failed" | "name"; callList?: boolean; origin?: ChapaOrigin[]; keys?: string[] };
 
 // The same person can show up as several customers: once per business, or once under their phone and again under a
 // try that had only their email. Rows sharing a phone (last 9 digits) or an email are one person; of that person's
 // unpaid rows one is the row to call (the most recent, with a phone), the others are duplicates, and a person who
 // paid on any of their rows is not called at all.
-export type ChapaDuplicate = { group: string; size: number; primary: boolean; paidElsewhere: boolean; others: { business: string; name: string; phone: string | null; email: string | null; outcome: ChapaCustomerOutcome }[] };
-function markDuplicates<T extends { accountId: string; key: string; business: string; name: string; phone: string | null; email: string | null; outcome: ChapaCustomerOutcome; paidCount: number; lastSeen: string }>(list: T[]): (T & { dup: ChapaDuplicate | null })[] {
+// paidWith: the phone or email this person paid under on another row (only a direct match counts, never a chain of
+// matches, and only a payment of the same origin: a website donation is not a Noor payment).
+export type ChapaDuplicate = { group: string; size: number; primary: boolean; paidElsewhere: boolean; paidWith: string | null; others: { business: string; name: string; phone: string | null; email: string | null; outcome: ChapaCustomerOutcome; paid: boolean }[] };
+// Phones that are not a person's: too short, or one digit over and over (0000000000, 9999999999).
+const realPhone = (digits: string) => digits.length >= 7 && !/^(\d)\1+$/.test(digits);
+function markDuplicates<T extends { accountId: string; key: string; origin: ChapaOrigin; business: string; name: string; phone: string | null; email: string | null; outcome: ChapaCustomerOutcome; paidCount: number; lastSeen: string }>(list: T[], personalEmail: (e: string) => boolean): (T & { dup: ChapaDuplicate | null })[] {
+  // Each row's identity keys, within its origin: its phone, and its email when the email is a person's own.
+  const keysOf = list.map((c) => {
+    const digits = (c.phone ?? "").replace(/\D/g, "").slice(-9);
+    const email = c.email?.trim().toLowerCase() ?? "";
+    return [realPhone(digits) ? `${c.origin}|p:${digits}` : null, email && personalEmail(email) ? `${c.origin}|e:${email}` : null].filter((k): k is string => !!k);
+  });
   const parent = list.map((_, i) => i);
   const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i]!)));
-  const seen = new Map<string, number>();
-  list.forEach((c, i) => {
-    const digits = (c.phone ?? "").replace(/\D/g, "").slice(-9);
-    for (const k of [digits.length >= 7 ? `p:${digits}` : null, c.email ? `e:${c.email.trim().toLowerCase()}` : null]) {
-      if (!k) continue;
-      const j = seen.get(k);
-      if (j === undefined) seen.set(k, i);
-      else parent[find(i)] = find(j);
+  const byKey = new Map<string, number[]>();
+  keysOf.forEach((ks, i) => {
+    for (const k of ks) {
+      const at = byKey.get(k);
+      if (at) (at.push(i), (parent[find(i)] = find(at[0]!)));
+      else byKey.set(k, [i]);
     }
   });
   const groups = new Map<number, number[]>();
@@ -936,40 +977,67 @@ function markDuplicates<T extends { accountId: string; key: string; business: st
   const out = list.map((c) => ({ ...c, dup: null as ChapaDuplicate | null }));
   for (const [root, idx] of groups) {
     if (idx.length < 2) continue;
-    const paid = idx.some((i) => list[i]!.paidCount > 0);
     const unpaid = idx.filter((i) => list[i]!.paidCount === 0).sort((a, b) => Number(!!list[b]!.phone) - Number(!!list[a]!.phone) || list[b]!.lastSeen.localeCompare(list[a]!.lastSeen));
     const primary = unpaid[0];
-    for (const i of idx)
+    for (const i of idx) {
+      // Paid elsewhere: another row with the very same phone or email has a successful payment.
+      const via = list[i]!.paidCount === 0 ? keysOf[i]!.find((k) => byKey.get(k)!.some((j) => j !== i && list[j]!.paidCount > 0)) : undefined;
       out[i]!.dup = {
         group: `g${root}`,
         size: idx.length,
         primary: i === primary,
-        paidElsewhere: paid && list[i]!.paidCount === 0,
-        others: idx.filter((j) => j !== i).map((j) => ({ business: list[j]!.business, name: list[j]!.name, phone: list[j]!.phone, email: list[j]!.email, outcome: list[j]!.outcome })),
+        paidElsewhere: !!via,
+        paidWith: via ? via.replace(/^\w+\|[pe]:/, "") : null,
+        others: idx.filter((j) => j !== i).map((j) => ({ business: list[j]!.business, name: list[j]!.name, phone: list[j]!.phone, email: list[j]!.email, outcome: list[j]!.outcome, paid: list[j]!.paidCount > 0 })),
       };
+    }
   }
   return out;
 }
 // Whether to call this customer: never paid (or only pending), and the one row kept for that person.
 export const toCall = (c: { outcome: ChapaCustomerOutcome; dup: ChapaDuplicate | null }) => (c.outcome === "failed_only" || c.outcome === "pending_only") && (!c.dup || (c.dup.primary && !c.dup.paidElsewhere));
-const CUSTOMER_KEY = "COALESCE(NULLIF(RIGHT(REGEXP_REPLACE(COALESCE(t.phone,''), '[^0-9]', '', 'g'), 9), ''), LOWER(t.email), t.tx_ref)";
+// Who a payment belongs to: the phone (last nine digits), else the email when it is a person's own, else the payment
+// itself. An email is not a person's when it is the Noor app's own (the same on every Noor payment) or is used with
+// more than two different phones; grouping by it would make strangers one customer.
+const PHONE9 = "NULLIF(RIGHT(REGEXP_REPLACE(COALESCE(t.phone,''), '[^0-9]', '', 'g'), 9), '')";
+const SHARED_CTE = "shared AS (SELECT LOWER(email) AS e FROM chapa_transactions WHERE email IS NOT NULL GROUP BY LOWER(email) HAVING COUNT(DISTINCT NULLIF(RIGHT(REGEXP_REPLACE(COALESCE(phone,''), '[^0-9]', '', 'g'), 9), '')) > 2)";
+function customerKeySql(patterns: string[]) {
+  const n = noorSql(patterns);
+  return {
+    key: `COALESCE(${PHONE9}, CASE WHEN t.email IS NULL OR TRIM(t.email) = '' OR ${n.sql} OR LOWER(t.email) IN (SELECT e FROM shared) THEN NULL ELSE LOWER(t.email) END, t.tx_ref)`,
+    origin: `CASE WHEN ${n.sql} THEN 'noor' ELSE 'donation' END`,
+    // The key's arguments, then the origin's.
+    args: [...n.args, ...n.args],
+  };
+}
+// The customer key shown to the page carries the origin: "noor|0911…".
+const splitKey = (key: string) => {
+  const i = key.indexOf("|");
+  return i > 0 && (key.slice(0, i) === "noor" || key.slice(0, i) === "donation") ? { origin: key.slice(0, i) as ChapaOrigin, k: key.slice(i + 1) } : { origin: null, k: key };
+};
 
 export async function chapaCustomers(user: AppUser, f: ChapaCustomerFilter) {
-  const w = await where(user, { biz: f.biz, q: f.q, from: f.from, until: f.until, method: f.method });
+  const w = await where(user, { biz: f.biz, q: f.q, from: f.from, until: f.until, method: f.method, origin: f.origin });
+  const ck = customerKeySql(w.patterns);
   const order = { recent: "last_seen DESC", paid: "paid DESC, last_seen DESC", failed: "failed DESC, last_seen DESC", name: "LOWER(MAX(COALESCE(x.first_name,''))) ASC" }[f.sort ?? "recent"] ?? "last_seen DESC";
-  const rows = await all<{ account_id: string; business: string; k: string; name: string; phone: string | null; email: string | null; paid: number; paid_n: number; failed: number; pending: number; tries: number; methods: string; first_seen: string; first_failed: string | null; first_paid: string | null; last_paid: string | null; last_seen: string; failed_before_paid: number; currency: string }>(
-    `WITH x AS (SELECT t.*, ${CUSTOMER_KEY} AS k FROM chapa_transactions t WHERE ${w.sql}),
-          g AS (SELECT account_id, k, MIN(CASE WHEN status = 'failed' THEN created_at END) AS first_failed, MIN(CASE WHEN status = 'success' THEN created_at END) AS first_paid, MAX(CASE WHEN status = 'success' THEN created_at END) AS last_paid FROM x GROUP BY account_id, k)
-     SELECT x.account_id, a.name AS business, x.k,
+  const rows = await all<{ account_id: string; business: string; k: string; src: ChapaOrigin; name: string; phone: string | null; email: string | null; paid: number; paid_n: number; failed: number; pending: number; tries: number; methods: string; first_seen: string; first_failed: string | null; first_paid: string | null; last_paid: string | null; last_seen: string; failed_before_paid: number; currency: string }>(
+    `WITH ${SHARED_CTE},
+          x AS (SELECT t.*, ${ck.key} AS k, ${ck.origin} AS src FROM chapa_transactions t WHERE ${w.sql}),
+          g AS (SELECT account_id, k, src, MIN(CASE WHEN status = 'failed' THEN created_at END) AS first_failed, MIN(CASE WHEN status = 'success' THEN created_at END) AS first_paid, MAX(CASE WHEN status = 'success' THEN created_at END) AS last_paid FROM x GROUP BY account_id, k, src)
+     SELECT x.account_id, a.name AS business, x.k, x.src,
             MAX(COALESCE(NULLIF(TRIM(COALESCE(x.first_name,'') || ' ' || COALESCE(x.last_name,'')), ''), x.email, x.phone)) AS name, MAX(x.phone) AS phone, MAX(x.email) AS email,
             SUM(CASE WHEN x.status = 'success' THEN x.amount ELSE 0 END) AS paid, SUM(CASE WHEN x.status = 'success' THEN 1 ELSE 0 END) AS paid_n,
             SUM(CASE WHEN x.status = 'failed' THEN 1 ELSE 0 END) AS failed, SUM(CASE WHEN x.status = 'pending' THEN 1 ELSE 0 END) AS pending, COUNT(*) AS tries,
             STRING_AGG(DISTINCT COALESCE(x.method,''), ',') AS methods, MIN(x.created_at) AS first_seen, MAX(g.first_failed) AS first_failed, MAX(g.first_paid) AS first_paid, MAX(g.last_paid) AS last_paid, MAX(x.created_at) AS last_seen,
             SUM(CASE WHEN x.status = 'failed' AND g.last_paid IS NOT NULL AND x.created_at < g.last_paid THEN 1 ELSE 0 END) AS failed_before_paid, MAX(x.currency) AS currency
-     FROM x JOIN g ON g.account_id = x.account_id AND g.k = x.k JOIN chapa_accounts a ON a.id = x.account_id
-     GROUP BY x.account_id, a.name, x.k ORDER BY ${order} LIMIT 20000`,
+     FROM x JOIN g ON g.account_id = x.account_id AND g.k = x.k AND g.src = x.src JOIN chapa_accounts a ON a.id = x.account_id
+     GROUP BY x.account_id, a.name, x.k, x.src ORDER BY ${order} LIMIT 20000`,
+    ...ck.args,
     ...w.args,
   );
+  // Emails that do not tell a person (see customerKeySql), for matching the same person across rows.
+  const shared = new Set((await all<{ e: string }>(`WITH ${SHARED_CTE} SELECT e FROM shared LIMIT 20000`)).map((r) => r.e));
+  const personalEmail = (e: string) => !shared.has(e) && originOf(e, w.patterns) !== "noor";
   const cms = await cmsPhoneIndex();
   const outcomes = new Set(f.outcome ?? []);
   const mapped = rows
@@ -980,14 +1048,15 @@ export async function chapaCustomers(user: AppUser, f: ChapaCustomerFilter) {
       const recovered = !!r.first_failed && !!r.last_paid && r.last_paid > r.first_failed;
       const outcome: ChapaCustomerOutcome = recovered ? "recovered" : paidN ? "paid_first" : failed ? "failed_only" : "pending_only";
       return {
-        accountId: r.account_id, business: r.business, key: r.k, name: r.name, phone: r.phone, email: r.email, paid: Number(r.paid), paidCount: paidN, failed, pending: Number(r.pending), tries: Number(r.tries),
+        accountId: r.account_id, business: r.business, key: `${r.src}|${r.k}`, origin: r.src, name: r.name, phone: r.phone, email: r.email, paid: Number(r.paid), paidCount: paidN, failed, pending: Number(r.pending), tries: Number(r.tries),
         methods: [...new Set(String(r.methods ?? "").split(",").filter(Boolean).map(chapaMethodLabel))], firstSeen: r.first_seen, firstFailed: r.first_failed, firstPaid: r.first_paid, lastPaid: r.last_paid, lastSeen: r.last_seen,
         outcome, failedBeforePaid: Number(r.failed_before_paid), recoveredAfterMs: recovered ? Date.parse(r.last_paid!) - Date.parse(r.first_failed!) : null,
         currency: r.currency, cms: cms.get(phoneKey(r.phone)) ?? null,
       };
     });
   // Duplicates are found over every customer in the period, before the outcome filter, so "paid elsewhere" holds.
-  return markDuplicates(mapped).filter((c) => (!outcomes.size || outcomes.has(c.outcome)) && (!f.callList || toCall(c)));
+  const keys = f.keys?.length ? new Set(f.keys.map((k) => k)) : null;
+  return markDuplicates(mapped, personalEmail).filter((c) => (!outcomes.size || outcomes.has(c.outcome)) && (!f.callList || toCall(c)) && (!keys || keys.has(`${c.accountId}:${c.key}`)));
 }
 export type ChapaCustomer = Awaited<ReturnType<typeof chapaCustomers>>[number];
 
@@ -1018,14 +1087,28 @@ export function chapaCustomerSummary(list: ChapaCustomer[]) {
     toCall: list.filter(toCall).length,
     medianRecoveryMs: waits.length ? waits[Math.floor(waits.length / 2)] : null,
     money: Object.entries(byCur).map(([currency, v]) => ({ currency, ...v })),
+    // Noor app payers and website donors, kept apart.
+    byOrigin: (["noor", "donation"] as const).map((o) => {
+      const of = list.filter((c) => c.origin === o);
+      return { origin: o, customers: of.length, paying: of.filter((c) => c.paidCount > 0).length, neverPaid: of.filter((c) => c.outcome === "failed_only").length };
+    }),
   };
 }
 
 // Every try of one customer, oldest first, to compare them side by side.
 export async function chapaCustomerTries(user: AppUser, accountId: string, key: string) {
   await need(user, "view", accountId);
-  const rows = await all<TxRow>(`${TX_SELECT} WHERE t.account_id = ? AND ${CUSTOMER_KEY} = ? ORDER BY t.created_at ASC LIMIT 500`, accountId, key);
-  return rows.map(toTx);
+  const patterns = (await chapaSettings()).origins.noorEmails;
+  const ck = customerKeySql(patterns);
+  const { origin, k } = splitKey(key);
+  const rows = await all<TxRow>(
+    `WITH ${SHARED_CTE} ${TX_SELECT} WHERE t.account_id = ? AND ${ck.key} = ?${origin ? ` AND ${ck.origin} = ?` : ""} ORDER BY t.created_at ASC LIMIT 500`,
+    accountId,
+    ...ck.args.slice(0, ck.args.length / 2),
+    k,
+    ...(origin ? [...ck.args.slice(ck.args.length / 2), origin] : []),
+  );
+  return rows.map(toTx).map(withOrigin(patterns));
 }
 
 // The customers list as a report (Excel, CSV and the PDF page share it).
@@ -1037,11 +1120,12 @@ export async function chapaCustomersReport(user: AppUser, f: ChapaCustomerFilter
   const { fmtDateTime } = await import("@/lib/format");
   const s = await getSettings();
   const tz = s.workspace.timezone;
-  const headers = ["Outcome", "Call?", "Duplicate of", "Customer", "Phone", "Email", "Paid", "Currency", "Payments", "Failed tries", "Failed before paying", "Pending", "First try", "First failure", "Paid after failure", "Last payment", "Methods", "Noor", "Business"];
+  const headers = ["From", "Outcome", "Call?", "Duplicate of", "Customer", "Phone", "Email", "Paid", "Currency", "Payments", "Failed tries", "Failed before paying", "Pending", "First try", "First failure", "Paid after failure", "Last payment", "Methods", "Noor", "Business"];
   const d = (v: string | null) => (v ? fmtDateTime(v, tz) : "");
   const data = list.map((c) => ({
+    From: CHAPA_ORIGIN_LABEL[c.origin],
     Outcome: CHAPA_OUTCOME_LABEL[c.outcome],
-    "Call?": toCall(c) ? "Call" : c.dup?.paidElsewhere ? "No, paid under another phone, email or business" : c.paidCount === 0 && c.dup ? "No, duplicate" : "",
+    "Call?": toCall(c) ? "Call" : c.dup?.paidElsewhere ? `No, paid under ${c.dup.paidWith ?? "another phone or email"}` : c.paidCount === 0 && c.dup ? "No, duplicate" : "",
     "Duplicate of": c.dup ? c.dup.others.map((o) => [o.name, o.phone ?? o.email, o.business].filter(Boolean).join(" / ")).join("; ") : "",
     Customer: c.name, Phone: c.phone ?? "", Email: c.email ?? "", Paid: String(c.paid), Currency: c.currency, Payments: String(c.paidCount), "Failed tries": String(c.failed), "Failed before paying": String(c.failedBeforePaid), Pending: String(c.pending),
     "First try": d(c.firstSeen), "First failure": d(c.firstFailed), "Paid after failure": c.outcome === "recovered" ? d(c.lastPaid) : "", "Last payment": d(c.lastPaid), Methods: c.methods.join(", "), Noor: c.cms ? `${c.cms.student} (${c.cms.grade})` : "", Business: c.business,
@@ -1405,11 +1489,11 @@ export async function chapaReport(user: AppUser, f: TxFilter) {
   const { getSettings } = await import("./settings");
   const { fmtDateTime } = await import("@/lib/format");
   const s = await getSettings();
-  const headers = ["Status", "Customer", "Phone", "Email", "Amount", "Currency", "Method", "Type", "Reference", "Chapa reference", "Business", "Created at"];
-  const data = rows.map((r) => ({ Status: CHAPA_STATUS_LABEL[r.status], Customer: r.customer, Phone: r.phone ?? "", Email: r.email ?? "", Amount: String(r.amount), Currency: r.currency, Method: chapaMethodLabel(r.method), Type: r.type ?? "", Reference: r.txRef, "Chapa reference": r.refId ?? "", Business: r.business, "Created at": fmtDateTime(r.createdAt, s.workspace.timezone) }));
+  const headers = ["Status", "From", "Customer", "Phone", "Email", "Amount", "Currency", "Method", "Type", "Reference", "Chapa reference", "Business", "Created at"];
+  const data = rows.map((r) => ({ Status: CHAPA_STATUS_LABEL[r.status], From: CHAPA_ORIGIN_LABEL[r.origin ?? "donation"], Customer: r.customer, Phone: r.phone ?? "", Email: r.email ?? "", Amount: String(r.amount), Currency: r.currency, Method: chapaMethodLabel(r.method), Type: r.type ?? "", Reference: r.txRef, "Chapa reference": r.refId ?? "", Business: r.business, "Created at": fmtDateTime(r.createdAt, s.workspace.timezone) }));
   const from = f.from ?? (rows.at(-1)?.createdAt.slice(0, 10) || addisDay(Date.now()));
   const until = f.until ?? (rows[0]?.createdAt.slice(0, 10) || addisDay(Date.now()));
-  const spec = { category: "chapa", from, until, search: f.q, filters: { ...(f.status?.length ? { status: f.status.join(", ") } : {}), ...(f.type?.length ? { type: f.type.join(", ") } : {}), ...(f.method?.length ? { method: f.method.join(", ") } : {}), ...(f.currency ? { currency: f.currency } : {}), business: businesses.map((b) => b.name).join(", ") }, columns: headers, groupBy: "status" as const, sumColumn: "Amount", title: "Chapa transactions" };
+  const spec = { category: "chapa", from, until, search: f.q, filters: { ...(f.origin?.length === 1 ? { from: CHAPA_ORIGIN_LABEL[f.origin[0]!] } : {}), ...(f.refs?.length ? { chosen: `${f.refs.length} chosen payments` } : {}), ...(f.status?.length ? { status: f.status.join(", ") } : {}), ...(f.type?.length ? { type: f.type.join(", ") } : {}), ...(f.method?.length ? { method: f.method.join(", ") } : {}), ...(f.currency ? { currency: f.currency } : {}), business: businesses.map((b) => b.name).join(", ") }, columns: headers, groupBy: "status" as const, sumColumn: "Amount", title: "Chapa transactions" };
   const report = buildCmsReport(data, headers, spec);
   const meta = { table: "Chapa transactions", from, until, filters: cmsFiltersText(spec), exportedAt: fmtDateTime(nowIso(), s.workspace.timezone), exportedBy: user.name, method: "Stored Chapa transactions (synced and webhook)", workspace: s.workspace.name };
   return { report, meta };

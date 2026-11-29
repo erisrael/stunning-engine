@@ -870,6 +870,12 @@ PREPS["office-ui"] = async () => {
   await passwordOnly();
 };
 
+// Headers and footers, company templates, Access by group and the export window: Admin, password only, no tour.
+PREPS["templates-access-export"] = async () => {
+  await passwordOnly();
+  await run("UPDATE users SET prefs = ? WHERE email = 'admin@demo.local'", JSON.stringify({ tour: { seen: ["member", "lead", "publication", "manager", "owner", "department", "hr", "finance"] } }));
+};
+
 // Letters' own templates: Admin with a password only, past the first-visit tour.
 PREPS["letter-templates"] = async () => {
   await passwordOnly();

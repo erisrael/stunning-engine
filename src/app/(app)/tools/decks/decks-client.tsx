@@ -242,7 +242,7 @@ function SlideFields({ s, onChange }: { s: Slide; onChange: (s: Slide) => void }
   }
 }
 
-export function DecksClient({ files: initialFiles, templates, defaultTemplate, workspace, design: designOpts = null, brand }: { files: SavedFile[]; templates: DeckTemplate[]; defaultTemplate: string; workspace: string; design?: DesignOptions | null; brand?: Brand }) {
+export function DecksClient({ files: initialFiles, templates, defaultTemplate, workspace, design: designOpts = null, brand, company }: { files: SavedFile[]; templates: DeckTemplate[]; defaultTemplate: string; workspace: string; design?: DesignOptions | null; brand?: Brand; company?: { canManage: boolean; groups?: { key: string; label: string }[] } }) {
   const [presenting, setPresenting] = React.useState(false);
   const importRef = React.useRef<HTMLInputElement>(null);
   const [files, setFiles] = React.useState(initialFiles);
@@ -252,6 +252,18 @@ export function DecksClient({ files: initialFiles, templates, defaultTemplate, w
   const [busy, setBusy] = React.useState<string | null>(null);
   const t = templates.find((x) => x.id === deck?.template) ?? templates.find((x) => x.id === defaultTemplate) ?? templates[0]!;
   const setSlides = (slides: Slide[]) => deck && setDeck({ ...deck, slides });
+  // Admin's own and imported templates first, then the default, then the built-in ones.
+  const ordered = [...templates].sort((a, b) => Number(a.source === "built-in") - Number(b.source === "built-in") || Number(b.id === defaultTemplate) - Number(a.id === defaultTemplate));
+  // A new deck in a company template: its cover and a few slides, as free design when the editor is offered.
+  const startWith = (x: DeckTemplate) => {
+    const slides = [{ ...make("bullets"), title: "Agenda" }, { ...make("section"), title: "Section" }, { ...make("bullets"), title: "Key points" }, make("closing")];
+    const d: Deck = { title: "Presentation", subtitle: workspace, template: x.id, slides };
+    setId(null);
+    setDeck(designOpts ? { ...d, free: deckToDesign(d, x), mode: "free" } : d);
+    setCur(0);
+  };
+  // The company templates in the free-design ribbon: each as a cover and a content slide in its colours.
+  const companyDesigns = ordered.map((x) => ({ key: `deck-${x.id}`, label: x.name, hint: `Company template: ${x.name}`, design: () => deckToDesign({ title: deck?.title || "Presentation", subtitle: deck?.subtitle || workspace, slides: [{ ...make("bullets"), title: "Key points" }] }, x) }));
   const openSaved = async (fid: string) => {
     const r = await getFileAction("deck", fid);
     if (!r.ok) return toast.error(r.error);
@@ -308,6 +320,22 @@ export function DecksClient({ files: initialFiles, templates, defaultTemplate, w
               </>
             )}
           </div>
+          <div className="space-y-2" data-company-templates>
+            <p className="text-sm font-medium">Company templates <span className="text-xs font-normal text-muted-foreground">(Admin, Presentation templates)</span></p>
+            <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-5">
+              {ordered.map((x) => (
+                <button key={x.id} type="button" title={`Start a deck in ${x.name}`} className="space-y-1 text-left" onClick={() => startWith(x)} data-company-template={x.id}>
+                  <Thumb s={{ key: "cover", group: "", title: x.name, body: { kind: "section", subtitle: x.footer || workspace }, say: "" }} t={x} title />
+                  <span className="flex items-center gap-1 text-xs">
+                    <span className="truncate font-medium">{x.name}</span>
+                    {x.id === defaultTemplate && <span className="rounded bg-primary/10 px-1 text-[10px] text-primary">default</span>}
+                    {x.source !== "built-in" && <span className="rounded bg-muted px-1 text-[10px] text-muted-foreground">{x.source === "imported" ? "imported" : "company"}</span>}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+          <p className="text-sm font-medium">Ready-made decks</p>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             {STARTERS.map((s) => (
               <button key={s.key} type="button" onClick={() => (setId(null), setDeck({ title: s.key === "blank" ? "Presentation" : s.label, subtitle: workspace, template: defaultTemplate, slides: s.slides() }), setCur(0))} className="rounded-lg border p-4 text-left hover:border-primary hover:bg-primary/5">
@@ -317,6 +345,7 @@ export function DecksClient({ files: initialFiles, templates, defaultTemplate, w
             ))}
           </div>
           <TemplateShelf<Deck>
+            company={company}
             kind="tpl_deck"
             accept={designOpts ? ".pptx,.potx" : ".none"}
             label={designOpts ? "Import a template (.pptx, .potx)" : "Templates"}
@@ -432,7 +461,7 @@ export function DecksClient({ files: initialFiles, templates, defaultTemplate, w
           design={deck.free!}
           onChange={(d) => setDeck({ ...deck, free: d })}
           options={{ ...designOpts!, allowModeSwitch: true }}
-          templates={designGallery(brand ?? { company: workspace, primary: t.colors.primary, accent: t.colors.text, hasLogo: true }).filter((g) => g.key.startsWith("slide") || g.key === "post")}
+          templates={[...companyDesigns, ...designGallery(brand ?? { company: workspace, primary: t.colors.primary, accent: t.colors.text, hasLogo: true }).filter((g) => g.key.startsWith("slide") || g.key === "post")]}
           title={deck.title}
           notes
           extras={{ logo: "/api/branding/logo" }}

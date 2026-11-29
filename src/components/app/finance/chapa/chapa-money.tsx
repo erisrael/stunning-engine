@@ -386,6 +386,15 @@ export function SettingsView({ businesses, settings }: { businesses: ChapaBusine
         </div>
       </section>
 
+      <section className="space-y-2" data-origin-settings>
+        <h2 className="text-sm font-semibold">Noor app or website donation</h2>
+        <p className="text-xs text-muted-foreground">Payments made in the Noor app carry the app&apos;s own email. Every other payment is counted as a donation from the website (myseed.com.et). The two are shown, filtered and exported apart, and a donation never counts as paying for Noor.</p>
+        <label className="grid max-w-xl gap-1 text-xs">
+          Noor app emails (one per line; * matches anything, as *@noor.example)
+          <textarea className="min-h-16 rounded-md border bg-background px-2 py-1 font-mono text-xs" value={(s.origins?.noorEmails ?? []).join("\n")} onChange={(e) => setS({ ...s, origins: { noorEmails: e.target.value.split("\n") } })} aria-label="Noor app emails" />
+        </label>
+      </section>
+
       <section className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="text-sm font-semibold">Who may do what</h2>

@@ -65,8 +65,14 @@ try {
   const names = await page.locator("tbody tr td:nth-child(2)").allInnerTexts();
   check("sorting by salary, largest first", names[0] === `Teacher ${leftRich.at(-1).i}`, names.slice(0, 3));
 
-  const download = page.waitForEvent("download");
+  // The export window: the filtered rows, previewed, then the CSV.
   await page.getByRole("button", { name: "Export" }).click();
+  const dlg = page.locator("[data-rich-export]");
+  await dlg.waitFor({ timeout: 15000 });
+  await dlg.getByText(`of ${leftRich.length} rows`).waitFor({ timeout: 30000 });
+  await dlg.locator('[data-export-format="csv"]').click();
+  const download = page.waitForEvent("download");
+  await dlg.locator("[data-export-go]").click();
   const csv = fs.readFileSync(await (await download).path(), "utf8").trim().split(/\r?\n/);
   check("export holds every matching row and a header", csv.length === leftRich.length + 1 && csv[0].includes("Salary"), csv.slice(0, 2));
 

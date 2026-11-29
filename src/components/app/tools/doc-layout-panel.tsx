@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { deleteFileAction, getFileAction, listFilesAction, saveFileAction } from "@/app/actions/tools";
+import { deleteFileAction, getCompanyTemplateAction, getFileAction, listCompanyTemplatesAction, listFilesAction, saveFileAction } from "@/app/actions/tools";
 import { bandHtml, hfDesign, hfValues, COVER_STYLES, DEFAULT_HF, EMPTY_ZONES, HF_PRESETS, coverHtml, fillText, newCover, numberText, type Cover, type DocLayout, type HeaderFooter, type HFSource, type HFZones, type Numbering } from "@/components/app/tools/page-layout";
 import type { Block } from "@/components/app/tools/doc-model";
 import { pageHtml, webFontsCss, type Design } from "@/lib/design";
@@ -95,6 +95,7 @@ export function HeaderFooterDialog({ open, onOpenChange, layout, setLayout, lett
   const [src, setSrc] = React.useState<HFSource>(layout.source);
   const [hf, setHf] = React.useState<HeaderFooter>(layout.hf);
   const [saved, setSaved] = React.useState<SavedHF[]>([]);
+  const [company, setCompany] = React.useState<SavedHF[]>([]);
   const [name, setName] = React.useState("");
   const target = React.useRef<{ el: HTMLInputElement; set: (v: string) => void } | null>(null);
   React.useEffect(() => {
@@ -102,6 +103,7 @@ export function HeaderFooterDialog({ open, onOpenChange, layout, setLayout, lett
     setSrc(layout.source);
     setHf(layout.hf);
     void listFilesAction("hf").then((r) => r.ok && setSaved((r.data as SavedHF[]) ?? []));
+    void listCompanyTemplatesAction("hf").then((r) => r.ok && setCompany(((r.data ?? []) as SavedHF[]).map((x) => ({ id: x.id, title: x.title }))));
   }, [open, layout]);
   const insert = (k: string) => {
     const t = target.current;
@@ -154,6 +156,23 @@ export function HeaderFooterDialog({ open, onOpenChange, layout, setLayout, lett
                 <option value="">Start from a ready-made one…</option>
                 {HF_PRESETS.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
               </select>
+              {company.length > 0 && (
+                <select
+                  className="h-8 rounded-md border bg-background px-2 text-xs"
+                  value=""
+                  aria-label="Use a company header and footer"
+                  onChange={async (e) => {
+                    const id = e.target.value;
+                    if (!id) return;
+                    const r = await getCompanyTemplateAction("hf", id);
+                    if (r.ok) setHf({ ...DEFAULT_HF, ...((r.data as { data: HeaderFooter }).data) });
+                  }}
+                  data-hf-company
+                >
+                  <option value="">Company ones…</option>
+                  {company.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
+                </select>
+              )}
               {saved.length > 0 && (
                 <select
                   className="h-8 rounded-md border bg-background px-2 text-xs"

@@ -11,7 +11,7 @@ export async function GET(request: Request) {
   const u = new URL(request.url);
   const q = (k: string) => u.searchParams.get(k) ?? "";
   const list = (k: string) => (q(k) ? q(k).split(",").filter(Boolean).slice(0, 20) : undefined);
-  const f: TxFilter = { biz: q("biz") || null, q: q("q") || undefined, status: list("status"), from: q("from") || undefined, until: q("until") || undefined, currency: q("currency") || undefined, fromTime: q("fromTime") || undefined, untilTime: q("untilTime") || undefined, customer: q("customer") || undefined, ref: q("ref") || undefined, type: list("type"), method: list("method") };
+  const f: TxFilter = { biz: q("biz") || null, q: q("q") || undefined, status: list("status"), from: q("from") || undefined, until: q("until") || undefined, currency: q("currency") || undefined, fromTime: q("fromTime") || undefined, untilTime: q("untilTime") || undefined, customer: q("customer") || undefined, ref: q("ref") || undefined, type: list("type"), method: list("method"), origin: list("origin") as TxFilter["origin"], refs: q("refs") ? q("refs").split(",").filter(Boolean).slice(0, 5000) : undefined };
   const format = q("format") === "csv" ? "csv" : "xlsx";
   try {
     const { report, meta } = await chapaReport(viewer, f);

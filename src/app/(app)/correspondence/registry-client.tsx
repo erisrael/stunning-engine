@@ -12,8 +12,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { createLetterAction, registerIncomingAction } from "@/app/actions/correspondence";
 import { STATUS_TONE } from "@/components/app/corr/corr-nav";
-import { downloadBlob, toCsv } from "@/components/app/tools/shared";
 import { cn } from "@/lib/utils";
+import { openExport, tableFromCsv, tableOf } from "@/components/app/export/rich-export";
 
 type Row = { id: string; ref: string | null; direction: string; status: string; classification: string; priority: string; subject: string; categoryName: string | null; creatorName: string | null; toLine: string | null; issuedAt: string | null; updatedAt: string; dueAt: string | null; externalRef: string | null };
 type Rights = { create: boolean; issue: boolean; viewAll: boolean; directory: boolean; admin: boolean; audit: boolean };
@@ -88,13 +88,13 @@ export function RegistryClient({ list, categories, rights, filter, statusLabels 
             size="sm"
             variant="outline"
             onClick={() =>
-              downloadBlob(
-                new Blob([toCsv(["Reference", "Document ID", "Direction", "Status", "Category", "Subject", "To / from", "Their ref", "Classification", "Written by", "Issued", "Due"], list.rows.map((r) => [r.ref ?? "", r.id, r.direction, statusLabels[r.status] ?? r.status, r.categoryName ?? "", r.subject, r.toLine ?? "", r.externalRef ?? "", r.classification, r.creatorName ?? "", r.issuedAt?.slice(0, 10) ?? "", r.dueAt?.slice(0, 10) ?? ""]))], { type: "text/csv" }),
-                "correspondence.csv",
-              )
+              openExport({
+                title: "Correspondence register",
+                sources: { filtered: { count: list.rows.length, load: async () => tableOf(["Reference", "Document ID", "Direction", "Status", "Category", "Subject", "To / from", "Their ref", "Classification", "Written by", "Issued", "Due"], list.rows.map((r) => [r.ref ?? "", r.id, r.direction, statusLabels[r.status] ?? r.status, r.categoryName ?? "", r.subject, r.toLine ?? "", r.externalRef ?? "", r.classification, r.creatorName ?? "", r.issuedAt?.slice(0, 10) ?? "", r.dueAt?.slice(0, 10) ?? ""])) } },
+              })
             }
           >
-            <DownloadIcon /> CSV
+            <DownloadIcon /> Export
           </Button>
           {rights.create && (
             <>

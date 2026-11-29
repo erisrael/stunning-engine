@@ -10,7 +10,8 @@ import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMe
 import { EmptyState, StatusStrip, ViewSwitcher } from "@/components/app/page-kit";
 import { MetricCard } from "@/components/app/primitives";
 import { cn } from "@/lib/utils";
-import { CHAPA_METHODS, CHAPA_STATUSES, CHAPA_STATUS_LABEL, CHAPA_TYPES, chapaMethodLabel, chapaTypeLabel, type ChapaStatus, type ChapaTx } from "@/lib/chapa";
+import { CHAPA_METHODS, CHAPA_ORIGINS, CHAPA_ORIGIN_LABEL, CHAPA_STATUSES, CHAPA_STATUS_LABEL, CHAPA_TYPES, chapaMethodLabel, chapaTypeLabel, type ChapaOrigin, type ChapaStatus, type ChapaTx } from "@/lib/chapa";
+import { fetchTable, openExport, tableOf } from "@/components/app/export/rich-export";
 import { DATE_PRESETS, datePresetLabel, datePresetRange, isDatePreset, type DatePreset } from "@/lib/date-presets";
 import type { ChapaBusiness, TxPageInput, TxSort, TxSummary } from "@/server/chapa-hub";
 import * as A from "@/app/actions/chapa-hub";
@@ -22,8 +23,8 @@ import { StatusPill, TxDrawer, money } from "./chapa-hub";
 
 type Page = Awaited<ReturnType<typeof import("@/server/chapa-hub").chapaTxPage>>;
 type View = { id: string; name: string; filter: Record<string, unknown>; shared: boolean; mine: boolean };
-type Filter = { preset: DatePreset; from: string; until: string; fromTime: string; untilTime: string; q: string; status: string[]; type: string[]; method: string[]; currency: string; customer: string; ref: string };
-const EMPTY: Filter = { preset: "7days", from: "", until: "", fromTime: "", untilTime: "", q: "", status: [], type: [], method: [], currency: "", customer: "", ref: "" };
+type Filter = { preset: DatePreset; from: string; until: string; fromTime: string; untilTime: string; q: string; status: string[]; type: string[]; method: string[]; currency: string; customer: string; ref: string; origin: string[] };
+const EMPTY: Filter = { preset: "7days", from: "", until: "", fromTime: "", untilTime: "", q: "", status: [], type: [], method: [], currency: "", customer: "", ref: "", origin: [] };
 
 const when = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "Africa/Addis_Ababa" }) : "");
 const dash = <span className="text-muted-foreground">-</span>;
@@ -31,6 +32,7 @@ const dash = <span className="text-muted-foreground">-</span>;
 type Col = { key: string; label: string; sort?: TxSort; right?: boolean; on: boolean; cell: (t: ChapaTx) => React.ReactNode };
 const COLUMNS: Col[] = [
   { key: "status", label: "Status", sort: "status", on: true, cell: (t) => <StatusPill s={t.status} /> },
+  { key: "origin", label: "From", on: true, cell: (t) => <OriginPill o={t.origin ?? "donation"} /> },
   { key: "customer", label: "Customer", sort: "customer", on: true, cell: (t) => <span className="font-medium">{t.customer}</span> },
   { key: "phone", label: "Phone", on: true, cell: (t) => t.phone ?? dash },
   { key: "email", label: "Email", on: false, cell: (t) => t.email ?? dash },
@@ -81,6 +83,8 @@ export function TransactionsView({ biz, businesses, canExport, admin }: { biz: s
   const [views, setViews] = React.useState<View[]>([]);
   const [currency, setCurrency] = React.useState("");
   const [tick, setTick] = React.useState(0);
+  // Ticked payments (kept across pages), by reference.
+  const [picked, setPicked] = React.useState<Set<string>>(new Set());
   const multi = !biz && businesses.length > 1;
 
   React.useEffect(() => {
@@ -100,7 +104,7 @@ export function TransactionsView({ biz, businesses, canExport, admin }: { biz: s
   const range = datePresetRange(f.preset, f.from, f.until);
   const query: TxPageInput = React.useMemo(
     () => ({
-      biz, q: f.q || undefined, status: f.status, type: f.type, method: f.method, currency: f.currency || undefined, customer: f.customer || undefined, ref: f.ref || undefined,
+      biz, q: f.q || undefined, status: f.status, type: f.type, method: f.method, origin: f.origin as ChapaOrigin[], currency: f.currency || undefined, customer: f.customer || undefined, ref: f.ref || undefined,
       from: range.from ?? undefined, until: range.until ?? undefined, fromTime: f.preset === "custom" ? f.fromTime || undefined : undefined, untilTime: f.preset === "custom" ? f.untilTime || undefined : undefined,
       page, pageSize, sort: sort.by, dir: sort.dir,
     }),
@@ -122,10 +126,10 @@ export function TransactionsView({ biz, businesses, canExport, admin }: { biz: s
   // Any change to the filter goes back to the first page.
   const change = (p: Partial<Filter>) => (setF((x) => ({ ...x, ...p })), setPage(1));
   const reset = () => (setF(EMPTY), setSearch(""), setPage(1));
-  const active = f.status.length + f.type.length + f.method.length + (f.currency ? 1 : 0) + (f.customer ? 1 : 0) + (f.ref ? 1 : 0);
+  const active = f.origin.length + f.status.length + f.type.length + f.method.length + (f.currency ? 1 : 0) + (f.customer ? 1 : 0) + (f.ref ? 1 : 0);
   const exportQs = (() => {
     const p = new URLSearchParams();
-    for (const [k, v] of Object.entries({ biz: biz ?? "", q: f.q, status: f.status.join(","), type: f.type.join(","), method: f.method.join(","), currency: f.currency, customer: f.customer, ref: f.ref, from: range.from ?? "", until: range.until ?? "", fromTime: query.fromTime ?? "", untilTime: query.untilTime ?? "" })) if (v) p.set(k, v);
+    for (const [k, v] of Object.entries({ biz: biz ?? "", origin: f.origin.join(","), q: f.q, status: f.status.join(","), type: f.type.join(","), method: f.method.join(","), currency: f.currency, customer: f.customer, ref: f.ref, from: range.from ?? "", until: range.until ?? "", fromTime: query.fromTime ?? "", untilTime: query.untilTime ?? "" })) if (v) p.set(k, v);
     return p.toString();
   })();
 
@@ -136,9 +140,24 @@ export function TransactionsView({ biz, businesses, canExport, admin }: { biz: s
   const first = data && data.total ? (data.page - 1) * data.pageSize + 1 : 0;
   const last = data ? Math.min(data.total, data.page * data.pageSize) : 0;
 
+  // The export window: the filtered payments, every payment of the business, the page on screen, or the ticked ones.
+  const exportNow = () => {
+    const base = `/api/finance/chapa/export?format=csv`;
+    openExport({
+      title: "Chapa transactions",
+      start: picked.size ? "selected" : "filtered",
+      sources: {
+        filtered: { count: data?.total ?? null, load: () => fetchTable(`${base}&${exportQs}`) },
+        page: { count: data?.rows.length ?? 0, load: async () => tableOf(["Status", "From", "Customer", "Phone", "Email", "Amount", "Currency", "Method", "Reference", "Business", "Created at"], (data?.rows ?? []).map((t) => [CHAPA_STATUS_LABEL[t.status], CHAPA_ORIGIN_LABEL[t.origin ?? "donation"], t.customer, t.phone ?? "", t.email ?? "", String(t.amount), t.currency, chapaMethodLabel(t.method), t.txRef, t.business, when(t.createdAt)])) },
+        all: { hint: "Every stored payment of these businesses, whatever the filters", load: () => fetchTable(`${base}${biz ? `&biz=${encodeURIComponent(biz)}` : ""}`) },
+        ...(picked.size ? { selected: { count: picked.size, load: () => fetchTable(`${base}${biz ? `&biz=${encodeURIComponent(biz)}` : ""}&refs=${encodeURIComponent([...picked].join(","))}`) } } : {}),
+      },
+    });
+  };
+
   const applyView = (v: View) => {
     const x = v.filter as Partial<Filter>;
-    setF({ ...EMPTY, ...x, preset: isDatePreset(x.preset) ? x.preset : EMPTY.preset, status: x.status ?? [], type: x.type ?? [], method: x.method ?? [] });
+    setF({ ...EMPTY, ...x, preset: isDatePreset(x.preset) ? x.preset : EMPTY.preset, status: x.status ?? [], type: x.type ?? [], method: x.method ?? [], origin: x.origin ?? [] });
     setSearch(typeof x.q === "string" ? x.q : "");
     setPage(1);
     toast.success(`Filter "${v.name}" applied`);
@@ -212,12 +231,11 @@ export function TransactionsView({ biz, businesses, canExport, admin }: { biz: s
         </DropdownMenu>
         {canExport && (
           <DropdownMenu>
-            <DropdownMenuTrigger asChild><Button size="sm" variant="outline" className="h-8 text-xs"><DownloadIcon /> Export</Button></DropdownMenuTrigger>
+            <DropdownMenuTrigger asChild><Button size="sm" variant="outline" className="h-8 text-xs" data-chapa-export><DownloadIcon /> Export{picked.size ? ` (${picked.size} ticked)` : ""}</Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuLabel>{data ? `All ${data.total.toLocaleString()} matching payments` : "All matching payments"}</DropdownMenuLabel>
-              <DropdownMenuItem asChild><a href={`/api/finance/chapa/export?format=xlsx&${exportQs}`}>Excel</a></DropdownMenuItem>
-              <DropdownMenuItem asChild><a href={`/api/finance/chapa/export?format=csv&${exportQs}`}>CSV</a></DropdownMenuItem>
-              <DropdownMenuItem asChild><a href={`/export/cms-report?list=chapa&${exportQs}`} target="_blank" rel="noreferrer" data-export-pdf>PDF</a></DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => exportNow()}>Choose rows, columns and format…</DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem asChild><a href={`/export/cms-report?list=chapa&${exportQs}`} target="_blank" rel="noreferrer" data-export="off" data-export-pdf>Full PDF report (charts and groups)</a></DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         )}
@@ -226,6 +244,7 @@ export function TransactionsView({ biz, businesses, canExport, admin }: { biz: s
 
       {panel && (
         <div className="space-y-2 rounded-xl border bg-card p-3" data-filter-panel>
+          <Chips label="From" options={CHAPA_ORIGINS} value={f.origin} onChange={(v) => change({ origin: v })} />
           <Chips label="Status" options={CHAPA_STATUSES} value={f.status} onChange={(v) => change({ status: v })} />
           <Chips label="Method" options={CHAPA_METHODS.map((m) => [m, chapaMethodLabel(m)] as const)} value={f.method} onChange={(v) => change({ method: v })} />
           <Chips label="Source" options={CHAPA_TYPES} value={f.type} onChange={(v) => change({ type: v })} />
@@ -245,6 +264,7 @@ export function TransactionsView({ biz, businesses, canExport, admin }: { biz: s
       {(active > 0 || f.q) && (
         <div className="flex flex-wrap items-center gap-1.5 text-[11px]" aria-label="Active filters">
           {f.q && <Chip onRemove={() => (setSearch(""), change({ q: "" }))}>Search: {f.q}</Chip>}
+          {f.origin.map((s) => <Chip key={s} onRemove={() => change({ origin: f.origin.filter((x) => x !== s) })}>{CHAPA_ORIGIN_LABEL[s as ChapaOrigin] ?? s}</Chip>)}
           {f.status.map((s) => <Chip key={s} onRemove={() => change({ status: f.status.filter((x) => x !== s) })}>{CHAPA_STATUS_LABEL[s as ChapaStatus] ?? s}</Chip>)}
           {f.method.map((s) => <Chip key={s} onRemove={() => change({ method: f.method.filter((x) => x !== s) })}>{chapaMethodLabel(s)}</Chip>)}
           {f.type.map((s) => <Chip key={s} onRemove={() => change({ type: f.type.filter((x) => x !== s) })}>{chapaTypeLabel(s)}</Chip>)}
@@ -267,6 +287,7 @@ export function TransactionsView({ biz, businesses, canExport, admin }: { biz: s
       {/* Summary cards: every matching payment, not the page on screen */}
       {summary.length > 1 && <ViewSwitcher label="Currency" options={summary.map((s) => [s.currency, s.currency] as const)} value={cur?.currency ?? null} onChange={setCurrency} />}
       <Summary s={cur} loading={!data} />
+      {data && data.byOrigin.length > 0 && <OriginSplit rows={data.byOrigin.filter((o) => !cur || o.currency === cur.currency)} onPick={(o) => change({ origin: [o] })} />}
 
       {/* Table */}
       <div className="overflow-hidden rounded-xl border bg-card">
@@ -274,6 +295,9 @@ export function TransactionsView({ biz, businesses, canExport, admin }: { biz: s
           <table className="w-full text-xs">
             <thead className="sticky top-0 z-10 bg-muted/90 text-left text-[11px] text-muted-foreground backdrop-blur">
               <tr>
+                <th scope="col" className="w-8 px-2 py-2">
+                  <input type="checkbox" aria-label="Tick every payment on this page" className="accent-[var(--primary)]" checked={!!data?.rows.length && data.rows.every((t) => picked.has(t.txRef))} onChange={(e) => setPicked((p) => { const n = new Set(p); for (const t of data?.rows ?? []) if (e.target.checked) n.add(t.txRef); else n.delete(t.txRef); return n; })} />
+                </th>
                 {visible.map((c) => {
                   const on = c.sort && sort.by === c.sort;
                   return (
@@ -291,10 +315,13 @@ export function TransactionsView({ biz, businesses, canExport, admin }: { biz: s
             </thead>
             <tbody className={cn(loading && data && "opacity-60")}>
               {!data && !error && Array.from({ length: 8 }, (_, i) => (
-                <tr key={i} className="border-t">{visible.map((c) => <td key={c.key} className="px-3 py-2.5"><Skeleton className="h-3.5 w-full max-w-28" /></td>)}</tr>
+                <tr key={i} className="border-t"><td />{visible.map((c) => <td key={c.key} className="px-3 py-2.5"><Skeleton className="h-3.5 w-full max-w-28" /></td>)}</tr>
               ))}
               {data?.rows.map((t) => (
                 <tr key={`${t.accountId}:${t.txRef}`} tabIndex={0} className="cursor-pointer border-t hover:bg-muted/40 focus-visible:bg-muted/60 focus-visible:outline-none" onClick={() => setOpen(t)} onKeyDown={(e) => e.key === "Enter" && setOpen(t)}>
+                  <td className="px-2 py-2" onClick={(e) => e.stopPropagation()}>
+                    <input type="checkbox" aria-label={`Tick ${t.txRef}`} className="accent-[var(--primary)]" checked={picked.has(t.txRef)} onChange={(e) => setPicked((p) => { const n = new Set(p); if (e.target.checked) n.add(t.txRef); else n.delete(t.txRef); return n; })} />
+                  </td>
                   {visible.map((c) => <td key={c.key} className={cn("px-3 py-2", c.right && "text-right")}>{c.cell(t)}</td>)}
                 </tr>
               ))}
@@ -315,6 +342,7 @@ export function TransactionsView({ biz, businesses, canExport, admin }: { biz: s
           <span data-total>{data ? (data.total ? <><strong className="text-foreground">{first.toLocaleString()}–{last.toLocaleString()}</strong> of <strong className="text-foreground">{data.total.toLocaleString()}</strong> transactions</> : "0 transactions") : "Loading…"}</span>
           {loading && data && <Loader2Icon className="size-3.5 animate-spin" />}
           {data?.lastSync && <span className="hidden sm:inline">Synced {when(data.lastSync)}</span>}
+          {picked.size > 0 && <span className="text-foreground">{picked.size} ticked <button type="button" className="text-primary hover:underline" onClick={() => setPicked(new Set())}>clear</button></span>}
           <span className="ml-auto flex items-center gap-2">
             <label className="flex items-center gap-1">Rows
               <select aria-label="Rows per page" value={pageSize} onChange={(e) => (setPageSize(Number(e.target.value)), setPage(1))} className="h-7 rounded-md border bg-background px-1 text-xs">
@@ -328,6 +356,32 @@ export function TransactionsView({ biz, businesses, canExport, admin }: { biz: s
         </div>
       </div>
       <TxDrawer tx={open} onClose={() => setOpen(null)} onChanged={() => setTick((t) => t + 1)} businesses={businesses} />
+    </div>
+  );
+}
+
+export function OriginPill({ o }: { o: ChapaOrigin }) {
+  return <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-medium whitespace-nowrap", o === "noor" ? "bg-sky-500/15 text-sky-800 dark:text-sky-200" : "bg-violet-500/15 text-violet-800 dark:text-violet-200")}>{CHAPA_ORIGIN_LABEL[o]}</span>;
+}
+
+// The Noor app's payments and the website's donations side by side (click one to see only it).
+function OriginSplit({ rows, onPick }: { rows: Page["byOrigin"]; onPick: (o: ChapaOrigin) => void }) {
+  return (
+    <div className="grid gap-2 sm:grid-cols-2" data-origin-split>
+      {(["noor", "donation"] as const).map((o) => {
+        const r = rows.filter((x) => x.origin === o);
+        const count = r.reduce((a, x) => a + x.count, 0);
+        const paid = r.reduce((a, x) => a + x.paid, 0);
+        return (
+          <button key={o} type="button" onClick={() => onPick(o)} className="flex items-center justify-between gap-3 rounded-xl border bg-card p-3 text-left hover:border-primary" data-origin={o}>
+            <span>
+              <OriginPill o={o} />
+              <span className="mt-1 block text-xs text-muted-foreground">{count.toLocaleString()} payments, {paid.toLocaleString()} successful</span>
+            </span>
+            <span className="text-right text-sm font-semibold tabular-nums">{r.map((x) => money(x.paidAmount, x.currency)).join(" · ") || "-"}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }

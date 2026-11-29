@@ -148,12 +148,29 @@ try {
   await page.screenshot({ path: path.join(shots, "transaction-detail.png") });
   await page.keyboard.press("Escape");
 
-  await page.getByRole("button", { name: "Export" }).click();
-  const href = await page.locator('a[href*="format=csv"]').getAttribute("href");
-  const csv = await page.request.get(`${base}${href}`);
-  const lines = (await csv.text()).split(/\r?\n/).filter((l) => /ORD-\d+/.test(l)).length;
-  check("the export holds every matching payment of the range", csv.ok() && lines === since(7).length, { lines, want: since(7).length });
-  await page.keyboard.press("Escape");
+  // The export window: a preview first, then the file (CSV) with every matching payment of the range.
+  check("payments are split by origin (Noor app and website donations)", (await page.locator("[data-origin-split] [data-origin]").count()) === 2);
+  await page.locator("[data-chapa-export]").click();
+  await page.getByRole("menuitem", { name: /Choose rows, columns and format/ }).click();
+  const dlg = page.locator("[data-rich-export]");
+  await dlg.waitFor({ timeout: 15000 });
+  await dlg.getByText(`first ${Math.min(60, since(7).length)} of ${since(7).length} rows`).waitFor({ timeout: 30000 });
+  check("the export window previews every matching payment", true);
+  check("it offers the filtered rows, the page and every row", (await dlg.locator("[data-export-scope]").count()) >= 3);
+  await dlg.locator('[data-export-format="csv"]').click();
+  const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 30000 }), dlg.locator("[data-export-go]").click()]);
+  const lines = fs.readFileSync(await dl.path(), "utf8").split(/\r?\n/).filter((l) => /ORD-\d+/.test(l)).length;
+  check("the export holds every matching payment of the range", lines === since(7).length, { lines, want: since(7).length });
+  // Ticked payments only.
+  await page.locator("tbody tr input[type=checkbox]").nth(0).check();
+  await page.locator("tbody tr input[type=checkbox]").nth(1).check();
+  await page.locator("[data-chapa-export]").click();
+  await page.getByRole("menuitem", { name: /Choose rows, columns and format/ }).click();
+  await dlg.waitFor({ timeout: 15000 });
+  await dlg.getByText("first 2 of 2 rows").waitFor({ timeout: 30000 });
+  check("ticked payments export on their own", (await dlg.locator('[data-export-scope="selected"] input:checked').count()) === 1);
+  await page.screenshot({ path: path.join(shots, "export-window.png") });
+  await dlg.getByRole("button", { name: "Cancel" }).click();
 
   await page.getByLabel("Date range").selectOption("custom");
   await page.getByLabel("Start date").fill("2019-01-01");

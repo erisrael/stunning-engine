@@ -62,7 +62,7 @@ function plainText(blocks: Block[]) {
   return toMarkdown("", blocks).replace(/^# \n\n/, "").replace(/\*\*|__|~~|==/g, "").replace(/\{[^|{}]{1,80}\|(.+?)\}/g, "$1");
 }
 
-export function DocsClient({ files: initialFiles, author, letterhead, notion }: { files: SavedFile[]; author: string; letterhead: Letterhead; notion: boolean }) {
+export function DocsClient({ files: initialFiles, author, letterhead, notion, company }: { files: SavedFile[]; author: string; letterhead: Letterhead; notion: boolean; company?: { canManage: boolean; groups?: { key: string; label: string }[] } }) {
   const [files, setFiles] = React.useState(initialFiles);
   const [id, setId] = React.useState<string | null>(null);
   const [title, setTitle] = React.useState("");
@@ -290,6 +290,7 @@ export function DocsClient({ files: initialFiles, author, letterhead, notion }: 
             </Button>
           </div>
           <TemplateShelf<DocData>
+            company={company}
             kind="tpl_doc"
             accept=".docx,.dotx,.md,.markdown,.html,.htm,.txt"
             label="Import a template (.docx, .dotx)"

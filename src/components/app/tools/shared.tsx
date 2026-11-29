@@ -24,6 +24,8 @@ export function downloadBlob(blob: Blob, name: string) {
   const a = document.createElement("a");
   a.href = url;
   a.download = name;
+  // A file the person made (a sheet, a document): it downloads as it is, without the export window.
+  a.dataset.export = "off";
   document.body.appendChild(a);
   a.click();
   a.remove();

@@ -2,7 +2,9 @@
 
 import * as React from "react";
 import { toast } from "sonner";
-import { FileUpIcon, LayoutTemplateIcon, Loader2Icon, Trash2Icon } from "lucide-react";
+import { Building2Icon, FileUpIcon, LayoutTemplateIcon, Loader2Icon, Trash2Icon } from "lucide-react";
+import { CompanyTemplates, shareWithCompany } from "./company-templates";
+import type { CompanyKind } from "@/server/company-templates";
 import { Button } from "@/components/ui/button";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { deleteFileAction, getFileAction, listFilesAction, saveFileAction } from "@/app/actions/tools";
@@ -12,7 +14,10 @@ type Tpl = { id: string; title: string; updated_at: string };
 
 // "Your templates" on a tool's start page: a Word, PowerPoint or Excel file (or one of the tool's own files) kept as
 // a template, to start new ones from. Import reads the file in the browser (onImport) and keeps what it gives.
-export function TemplateShelf<T>({ kind, accept, label, onImport, onUse, saveCurrent, onKept, onDeleted }: { kind: Kind; accept: string; label: string; onImport: (f: File) => Promise<{ title: string; data: T } | null>; onUse: (data: T, title: string) => void; saveCurrent?: { title: string; data: T } | null; onKept?: (id: string, title: string, data: T) => void; onDeleted?: (id: string) => void }) {
+// company: the company templates of this tool shown first (Admin keeps them; see company-templates.tsx).
+export function TemplateShelf<T>({ kind, accept, label, onImport, onUse, saveCurrent, onKept, onDeleted, company }: { kind: Kind; accept: string; label: string; onImport: (f: File) => Promise<{ title: string; data: T } | null>; onUse: (data: T, title: string) => void; saveCurrent?: { title: string; data: T } | null; onKept?: (id: string, title: string, data: T) => void; onDeleted?: (id: string) => void; company?: { canManage: boolean; groups?: { key: string; label: string }[] } }) {
+  const ckind = kind.replace(/^tpl_/, "") as CompanyKind;
+  const [bump, setBump] = React.useState(0);
   const [list, setList] = React.useState<Tpl[] | null>(null);
   const [busy, setBusy] = React.useState<string | null>(null);
   const [del, setDel] = React.useState<Tpl | null>(null);
@@ -28,6 +33,8 @@ export function TemplateShelf<T>({ kind, accept, label, onImport, onUse, saveCur
     toast.success(`"${title}" kept as a template`);
   };
   return (
+    <div className="space-y-3" data-template-shelves={kind}>
+    {company && <CompanyTemplates<T> kind={ckind} canManage={company.canManage} groups={company.groups} onUse={onUse} current={saveCurrent ?? null} refresh={bump} />}
     <div className="space-y-2 rounded-lg border p-3" data-template-shelf={kind}>
       <input
         ref={ref}
@@ -83,6 +90,11 @@ export function TemplateShelf<T>({ kind, accept, label, onImport, onUse, saveCur
                 <span className="block truncate font-medium">{t.title}</span>
                 <span className="block text-[11px] text-muted-foreground">Start a new one from it</span>
               </button>
+              {company?.canManage && (
+                <button type="button" aria-label={`Share ${t.title} with the company`} title="Make it a company template" className="p-2 opacity-50 hover:opacity-100" onClick={async () => (await shareWithCompany(ckind, t.id, t.title)) && setBump((n) => n + 1)}>
+                  <Building2Icon className="size-3.5" />
+                </button>
+              )}
               <button type="button" aria-label={`Delete the template ${t.title}`} className="p-2 opacity-50 hover:opacity-100" onClick={() => setDel(t)}>
                 <Trash2Icon className="size-3.5" />
               </button>
@@ -115,6 +127,7 @@ export function TemplateShelf<T>({ kind, accept, label, onImport, onUse, saveCur
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+    </div>
     </div>
   );
 }

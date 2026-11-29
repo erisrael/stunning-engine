@@ -88,7 +88,7 @@ function heightOf(e: DElement) {
 }
 
 // The Word file's header or footer as locked letterhead parts across the page.
-function bandElements(hf: HeaderFooter, where: "header" | "footer", pageW: number, pageH: number, values: Record<string, string>) {
+export function bandElements(hf: HeaderFooter, where: "header" | "footer", pageW: number, pageH: number, values: Record<string, string>) {
   const art = hf.art?.[where];
   const zones = hf[where];
   if (!art && !`${zones.left}${zones.center}${zones.right}`.trim()) return { elements: [] as DElement[], height: 0 };

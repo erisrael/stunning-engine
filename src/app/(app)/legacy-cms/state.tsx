@@ -10,6 +10,7 @@ import type { CmsRangeResult } from "@/server/cms-range";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { openExport, tableFromCsv, tableOf } from "@/components/app/export/rich-export";
 import jsQR from "jsqr";
 import { Switch } from "@/components/ui/switch";
 import { syncLegacyCmsAction, listLegacyCmsRecordsAction, checkLegacyCmsAuthAction, logoutLegacyCmsAction, getStudentParentRelationsAction, getLegacyCmsRevenueAnalyticsAction, approveLegacyCmsInvoiceAction, getLegacyCmsGrowthAnalyticsAction, fetchLegacyCmsInvoiceReceiptAction, deleteLegacyCmsCategoryDataAction, getLegacyCmsStorageStatusAction, reportUserIssueToQuestionsAction, createLegacyCmsSnapshotAction, listLegacyCmsSnapshotsAction, getLegacyCmsSnapshotAction, deleteLegacyCmsSnapshotAction, resolveLegacyCmsFeedbackAction, syncAndLoadStudentParentRelationsAction } from "@/app/actions/legacy-cms";
@@ -759,29 +760,8 @@ export function useLegacyCmsState({
     rows: (string | number | boolean | null | undefined)[][]
   ) => {
     if (rows.length === 0) return toast.error("No data to export");
-    const sanitize = (val: unknown) => {
-      if (val === null || val === undefined) return '""';
-      const raw=String(val);
-      const s = (/^[=+@\-\t\r]/.test(raw)?"'"+raw:raw).replace(/"/g, '""');
-      return `"${s}"`;
-    };
-
-    const csvContent =
-      "\uFEFF" +
-      headers.map(sanitize).join(",") +
-      "\r\n" +
-      rows.map((row) => row.map(sanitize).join(",")).join("\r\n");
-
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${filename}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    toast.success(`Exported ${filename}.csv (Excel compatible)`);
+    // The export window: preview, columns, search, sort, grouping, totals, Excel, CSV or PDF.
+    openExport({ title: filename, sources: { filtered: { count: rows.length, load: async () => tableOf(headers, rows.map((r) => r.map((c) => (c == null ? "" : String(c))))) } } });
   };
 
   const matchesDateFilter = (data: Record<string, unknown>) =>

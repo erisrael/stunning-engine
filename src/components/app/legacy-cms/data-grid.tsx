@@ -7,9 +7,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { auditCmsExportAction } from "@/app/actions/legacy-cms";
+import { openExport, tableFromCsv, tableOf } from "@/components/app/export/rich-export";
 
 // The saved Noor rows as a working table: filter any column by its values, by text, or by empty / not empty;
 // sort; choose rows (one by one, the whole filter, or a range); export the chosen rows and columns to CSV or
@@ -62,7 +62,6 @@ export function DataGrid({
   const setSelected = outerOnSelect ?? setInnerSel;
   const [page, setPage] = React.useState(1);
   const [size, setSize] = React.useState(50);
-  const [exporting, setExporting] = React.useState(false);
   React.useEffect(() => (setFilters({}), setSort(null), setInnerSel(new Set())), [table]);
 
   const phoneCols = React.useMemo(
@@ -97,6 +96,20 @@ export function DataGrid({
     toast.success(`${phones.length} phone number${phones.length === 1 ? "" : "s"} copied`);
   };
   const chosenRows = shownAll.filter(({ k }) => selected.has(k)).map(({ r }) => r);
+  // The export window: the rows shown (filtered and sorted) or the rows ticked; every export is audited.
+  const exportNow = () =>
+    openExport({
+      title: `Noor ${table}`,
+      start: chosenRows.length ? "selected" : "filtered",
+      sources: {
+        filtered: { count: shownAll.length, hint: "With the filters and sort you see", load: async () => tableOf(headers, shownAll.map(({ r }) => r as Record<string, unknown>)) },
+        ...(chosenRows.length ? { selected: { count: chosenRows.length, load: async () => tableOf(headers, chosenRows as Record<string, unknown>[]) } } : {}),
+      },
+      onExport: async ({ rows, columns }) => {
+        const r = await auditCmsExportAction({ table, rows, columns: columns.length });
+        if (!r.ok) return (toast.error(r.error), false);
+      },
+    });
 
   return (
     <div className="space-y-2">
@@ -122,7 +135,7 @@ export function DataGrid({
                 <PhoneIcon /> Copy phones ({selected.size ? "chosen" : "shown"})
               </Button>
             )}
-            {tools.export && <Button size="sm" variant="outline" className="h-7 text-xs" disabled={!count} onClick={() => setExporting(true)}><DownloadIcon /> Export…</Button>}
+            {tools.export && <Button size="sm" variant="outline" className="h-7 text-xs" disabled={!count} onClick={exportNow}><DownloadIcon /> Export…</Button>}
           </span>
         </div>
       )}
@@ -189,7 +202,6 @@ export function DataGrid({
           </div>
         )}
       </div>
-      {exporting && <ExportDialog table={table} headers={headers} shown={shownAll.map(({ r }) => r)} chosen={chosenRows} onClose={() => setExporting(false)} />}
     </div>
   );
 }
@@ -241,83 +253,3 @@ function ColumnFilter({ col, rows, value, onChange }: { col: string; rows: Row[]
   );
 }
 
-const csvCell = (v: unknown) => { const s = String(v ?? ""); return /[",\n\r]/.test(s) || /^[=+\-@]/.test(s) ? `"${(/^[=+\-@]/.test(s) ? "'" : "") + s.replace(/"/g, '""')}"` : s; };
-const xmlCell = (v: unknown) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-
-function ExportDialog({ table, headers, shown, chosen, onClose }: { table: string; headers: string[]; shown: Row[]; chosen: Row[]; onClose: () => void }) {
-  const [scope, setScope] = React.useState<"shown" | "chosen" | "range">(chosen.length ? "chosen" : "shown");
-  const [from, setFrom] = React.useState(1);
-  const [to, setTo] = React.useState(Math.min(shown.length, 1000));
-  const [cols, setCols] = React.useState<string[]>(headers);
-  const [format, setFormat] = React.useState<"csv" | "xls">("xls");
-  const rows = scope === "chosen" ? chosen : scope === "range" ? shown.slice(Math.max(0, from - 1), Math.max(from, to)) : shown;
-  const go = async () => {
-    if (!cols.length) return void toast.error("Choose at least one column.");
-    const r = await auditCmsExportAction({ table, rows: rows.length, columns: cols.length });
-    if (!r.ok) return void toast.error(r.error);
-    const name = `noor-${table}-${new Date().toISOString().slice(0, 10)}`;
-    let blob: Blob;
-    if (format === "csv") blob = new Blob(["﻿" + [cols.map(csvCell).join(","), ...rows.map((x) => cols.map((c) => csvCell(x[c])).join(","))].join("\r\n")], { type: "text/csv;charset=utf-8" });
-    else {
-      const head = `<?xml version="1.0"?><?mso-application progid="Excel.Sheet"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet ss:Name="${xmlCell(table).slice(0, 30)}"><Table>`;
-      const line = (vals: unknown[]) => `<Row>${vals.map((v) => `<Cell><Data ss:Type="String">${xmlCell(v)}</Data></Cell>`).join("")}</Row>`;
-      blob = new Blob([head + line(cols) + rows.map((x) => line(cols.map((c) => x[c]))).join("") + "</Table></Worksheet></Workbook>"], { type: "application/vnd.ms-excel" });
-    }
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `${name}.${format}`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-    toast.success(`${rows.length.toLocaleString()} rows exported`);
-    onClose();
-  };
-  return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Export saved {table}</DialogTitle>
-          <DialogDescription>From the saved copy, with the filters and sort you see. Exports are recorded in the audit log.</DialogDescription>
-        </DialogHeader>
-        <div className="space-y-4 text-sm">
-          <div className="space-y-1.5">
-            <p className="text-xs font-semibold text-muted-foreground uppercase">Rows</p>
-            <label className="flex items-center gap-2"><input type="radio" checked={scope === "shown"} onChange={() => setScope("shown")} /> All shown ({shown.length.toLocaleString()})</label>
-            <label className="flex items-center gap-2"><input type="radio" disabled={!chosen.length} checked={scope === "chosen"} onChange={() => setScope("chosen")} /> Chosen rows ({chosen.length.toLocaleString()})</label>
-            <label className="flex flex-wrap items-center gap-2">
-              <input type="radio" checked={scope === "range"} onChange={() => setScope("range")} /> Rows
-              <Input type="number" min={1} max={shown.length} value={from} onChange={(e) => (setScope("range"), setFrom(Math.max(1, Number(e.target.value) || 1)))} className="h-7 w-24" aria-label="From row" />
-              to
-              <Input type="number" min={1} max={shown.length} value={to} onChange={(e) => (setScope("range"), setTo(Math.min(shown.length, Number(e.target.value) || 1)))} className="h-7 w-24" aria-label="To row" />
-              of the shown order
-            </label>
-          </div>
-          <div className="space-y-1.5">
-            <p className="flex items-center justify-between text-xs font-semibold text-muted-foreground uppercase">
-              Columns ({cols.length} of {headers.length})
-              <span className="flex gap-2 normal-case font-normal">
-                <button type="button" className="underline" onClick={() => setCols(headers)}>All</button>
-                <button type="button" className="underline" onClick={() => setCols([])}>None</button>
-              </span>
-            </p>
-            <div className="grid max-h-48 grid-cols-2 gap-1 overflow-auto">
-              {headers.map((h) => (
-                <label key={h} className="flex items-center gap-2 text-xs">
-                  <Checkbox checked={cols.includes(h)} onCheckedChange={(v) => setCols((c) => (v === true ? headers.filter((x) => c.includes(x) || x === h) : c.filter((x) => x !== h)))} />
-                  <span className="truncate">{h}</span>
-                </label>
-              ))}
-            </div>
-          </div>
-          <div className="flex items-center gap-3">
-            <label className="flex items-center gap-2"><input type="radio" checked={format === "xls"} onChange={() => setFormat("xls")} /> Excel</label>
-            <label className="flex items-center gap-2"><input type="radio" checked={format === "csv"} onChange={() => setFormat("csv")} /> CSV</label>
-          </div>
-        </div>
-        <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button onClick={go} disabled={!rows.length || !cols.length}><DownloadIcon /> Export {rows.length.toLocaleString()} rows</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}

@@ -2,7 +2,7 @@
 import * as React from "react";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { ArrowDownIcon, ArrowUpIcon, FileSpreadsheetIcon, DownloadIcon, FileTextIcon, LayoutGridIcon, PhoneIcon, RefreshCwIcon, SendIcon, ShieldCheckIcon, RotateCcwIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon, DownloadIcon, FileTextIcon, LayoutGridIcon, PhoneIcon, RefreshCwIcon, SendIcon, ShieldCheckIcon, RotateCcwIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -11,13 +11,14 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { EmptyState, StatusStrip, Toolbar, ViewSwitcher } from "@/components/app/page-kit";
 import { MetricCard } from "@/components/app/primitives";
 import { cn } from "@/lib/utils";
-import { CHAPA_STATUSES, CHAPA_STATUS_LABEL, CHAPA_TYPES, CHAPA_METHODS, CHAPA_WIDGETS, chapaMethodLabel, chapaTypeLabel, type ChapaSettings, type ChapaStatus, type ChapaTx, type ChapaWidget } from "@/lib/chapa";
+import { CHAPA_ORIGINS, CHAPA_ORIGIN_LABEL, CHAPA_STATUSES, CHAPA_STATUS_LABEL, CHAPA_TYPES, CHAPA_METHODS, CHAPA_WIDGETS, chapaMethodLabel, chapaTypeLabel, type ChapaOrigin, type ChapaSettings, type ChapaStatus, type ChapaTx, type ChapaWidget } from "@/lib/chapa";
+import { fetchTable, openExport } from "@/components/app/export/rich-export";
 import type { ChapaBusiness, FollowupRow, TxFilter } from "@/server/chapa-hub";
 import * as A from "@/app/actions/chapa-hub";
 import { DATE_PRESETS } from "@/lib/date-presets";
 import { BalanceView, WithdrawalsView, RefundsView, SettingsView, RefundButton } from "./chapa-money";
 import { SyncView } from "./chapa-sync";
-import { TransactionsView } from "./chapa-transactions";
+import { OriginPill, TransactionsView } from "./chapa-transactions";
 
 export type ChapaTab = "overview" | "transactions" | "daily" | "customers" | "followup" | "balance" | "withdrawals" | "refunds" | "funds" | "match" | "sync" | "settings";
 export const money = (n: number, c = "ETB") => `${c} ${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -667,9 +668,35 @@ function Customers({ biz }: { biz: string | null }) {
   const [open, setOpen] = React.useState<string | null>(null);
   // Call list: each unpaid person once, leaving out duplicates and people who paid under another phone or email.
   const [callList, setCallList] = React.useState(false);
-  const filter = { from: from || undefined, until: until || undefined, outcome: outcome ? [outcome] : undefined, method: method ? [method] : undefined, sort, callList };
-  const { data, error } = useLoad(() => A.chapaCustomersAction(biz, sent, filter), [biz, sent, from, until, outcome, method, sort, callList]);
-  const qs = new URLSearchParams({ ...(biz ? { biz } : {}), ...(sent ? { q: sent } : {}), ...(from ? { from } : {}), ...(until ? { until } : {}), ...(outcome ? { outcome } : {}), ...(method ? { method } : {}), ...(callList ? { calllist: "1" } : {}), sort }).toString();
+  // The Noor app's payers or the website's donors (both when empty).
+  const [origin, setOrigin] = React.useState<ChapaOrigin | "">("");
+  const [picked, setPicked] = React.useState<Set<string>>(new Set());
+  const filter = { from: from || undefined, until: until || undefined, outcome: outcome ? [outcome] : undefined, method: method ? [method] : undefined, sort, callList, origin: origin ? [origin] : undefined };
+  const { data, error } = useLoad(() => A.chapaCustomersAction(biz, sent, filter), [biz, sent, from, until, outcome, method, sort, callList, origin]);
+  const qs = new URLSearchParams({ ...(biz ? { biz } : {}), ...(sent ? { q: sent } : {}), ...(from ? { from } : {}), ...(until ? { until } : {}), ...(outcome ? { outcome } : {}), ...(method ? { method } : {}), ...(callList ? { calllist: "1" } : {}), ...(origin ? { origin } : {}), sort }).toString();
+  const exportNow = () =>
+    openExport({
+      title: callList ? "Chapa call list" : "Chapa customers",
+      start: picked.size ? "selected" : "filtered",
+      sources: {
+        filtered: { count: data?.total ?? null, load: () => fetchTable(`/api/finance/chapa/customers-export?format=csv&${qs}`) },
+        all: { hint: "Every customer, whatever the filters", load: () => fetchTable(`/api/finance/chapa/customers-export?format=csv${biz ? `&biz=${encodeURIComponent(biz)}` : ""}`) },
+        ...(picked.size
+          ? {
+              selected: {
+                count: picked.size,
+                load: async () => {
+                  const t = await fetchTable(`/api/finance/chapa/customers-export?format=csv&${qs}`);
+                  const ph = t.headers.indexOf("Phone");
+                  const em = t.headers.indexOf("Email");
+                  const want = new Set((data?.list ?? []).filter((c) => picked.has(`${c.accountId}:${c.key}`)).map((c) => `${c.phone ?? ""}|${c.email ?? ""}`));
+                  return { ...t, rows: t.rows.filter((r) => want.has(`${r[ph] ?? ""}|${r[em] ?? ""}`)) };
+                },
+              },
+            }
+          : {}),
+      },
+    });
   const sum = data?.summary;
   const pct = (n: number | null) => (n === null ? "-" : `${Math.round(n * 100)}%`);
   const sel = "h-8 rounded-md border bg-background px-2 text-xs";
@@ -680,9 +707,8 @@ function Customers({ biz }: { biz: string | null }) {
         label="Customers"
         end={
           <>
-            <Button asChild size="sm" variant="outline" className="h-8 text-xs"><a href={`/api/finance/chapa/customers-export?format=xlsx&${qs}`}><FileSpreadsheetIcon /> Excel</a></Button>
-            <Button asChild size="sm" variant="outline" className="h-8 text-xs"><a href={`/api/finance/chapa/customers-export?format=csv&${qs}`}><DownloadIcon /> CSV</a></Button>
-            <Button asChild size="sm" variant="outline" className="h-8 text-xs"><a href={`/export/cms-report?list=chapa-customers&${qs}`} target="_blank" rel="noreferrer" data-customers-pdf><FileTextIcon /> PDF</a></Button>
+            <Button size="sm" variant="outline" className="h-8 text-xs" onClick={exportNow} data-customers-export><DownloadIcon /> Export{picked.size ? ` (${picked.size} ticked)` : ""}</Button>
+            <Button asChild size="sm" variant="outline" className="h-8 text-xs"><a href={`/export/cms-report?list=chapa-customers&${qs}`} target="_blank" rel="noreferrer" data-export="off" data-customers-pdf><FileTextIcon /> PDF report</a></Button>
           </>
         }
       >
@@ -691,6 +717,10 @@ function Customers({ biz }: { biz: string | null }) {
         </form>
         <Input type="date" aria-label="From" value={from} onChange={(e) => setFrom(e.target.value)} className="h-8 w-[9.5rem] text-xs" />
         <Input type="date" aria-label="Until" value={until} onChange={(e) => setUntil(e.target.value)} className="h-8 w-[9.5rem] text-xs" />
+        <select aria-label="From" className={sel} value={origin} onChange={(e) => setOrigin(e.target.value as ChapaOrigin | "")} data-origin-filter>
+          <option value="">Noor app and website</option>
+          {CHAPA_ORIGINS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+        </select>
         <select aria-label="Outcome" className={sel} value={outcome} onChange={(e) => setOutcome(e.target.value as Outcome | "")}>
           <option value="">Every outcome</option>
           {OUTCOMES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
@@ -708,7 +738,7 @@ function Customers({ biz }: { biz: string | null }) {
         <label className="flex h-8 items-center gap-1.5 rounded-md border px-2 text-xs" title="Each unpaid person once: no duplicates, and nobody who paid under another phone, email or business">
           <input type="checkbox" className="size-3.5" checked={callList} onChange={(e) => setCallList(e.target.checked)} data-call-list /> Call list (no duplicates)
         </label>
-        {active && <Button size="sm" variant="ghost" className="h-8 text-xs" onClick={() => (setQ(""), setSent(""), setFrom(""), setUntil(""), setOutcome(""), setMethod(""), setCallList(false))}>Reset</Button>}
+        {active && <Button size="sm" variant="ghost" className="h-8 text-xs" onClick={() => (setQ(""), setSent(""), setFrom(""), setUntil(""), setOutcome(""), setMethod(""), setCallList(false), setOrigin(""))}>Reset</Button>}
       </Toolbar>
       {error && <StatusStrip tone="danger">{error}</StatusStrip>}
       {sum && (
@@ -717,13 +747,18 @@ function Customers({ biz }: { biz: string | null }) {
           <MetricCard label="Paid first time" value={sum.paidFirst.toLocaleString()} hint="Their first try went through" />
           <MetricCard label="Paid after failing" value={sum.recovered.toLocaleString()} hint={`${pct(sum.recoveryRate)} of the ${sum.failedOnce.toLocaleString()} who failed · typically ${span(sum.medianRecoveryMs)} later`} />
           <MetricCard label="Never paid" value={sum.neverPaid.toLocaleString()} hint={`${sum.pendingOnly.toLocaleString()} more only pending`} />
+          {!origin && sum.byOrigin.map((o) => (
+            <button key={o.origin} type="button" className="text-left" onClick={() => setOrigin(o.origin)} data-origin-card={o.origin}>
+              <MetricCard label={CHAPA_ORIGIN_LABEL[o.origin]} value={o.customers.toLocaleString()} hint={`${o.paying.toLocaleString()} paid, ${o.neverPaid.toLocaleString()} never paid`} />
+            </button>
+          ))}
         </div>
       )}
       {sum && !callList && (sum.duplicateUnpaid > 0 || sum.paidElsewhere > 0) && (
         <StatusStrip tone="warning">
           <span data-duplicate-summary>
             {sum.duplicateUnpaid.toLocaleString()} unpaid rows are the same person as another row
-            {sum.paidElsewhere ? `, and ${sum.paidElsewhere.toLocaleString()} of them already paid under another phone, email or business` : ""}. {sum.toCall.toLocaleString()} people left to call.{" "}
+            {sum.paidElsewhere ? `, and ${sum.paidElsewhere.toLocaleString()} of them already paid under the same phone or email` : ""}. {sum.toCall.toLocaleString()} people left to call.{" "}
             <button type="button" className="font-medium underline" onClick={() => setCallList(true)}>Show the call list</button>
           </span>
         </StatusStrip>
@@ -732,7 +767,8 @@ function Customers({ biz }: { biz: string | null }) {
         <table className="w-full text-xs">
           <thead className="bg-muted/60 text-left text-[11px] text-muted-foreground">
             <tr>
-              <th className="px-2 py-2">Customer</th><th className="px-2 py-2">Outcome</th><th className="px-2 py-2 text-right">Paid</th><th className="px-2 py-2 text-right">Tries</th><th className="px-2 py-2">First failure → paid</th><th className="px-2 py-2">Methods</th><th className="px-2 py-2">Last payment</th><th className="px-2 py-2">Noor</th><th className="px-2 py-2">Business</th><th className="px-2 py-2" />
+              <th className="w-8 px-2 py-2"><input type="checkbox" aria-label="Tick every customer shown" className="accent-[var(--primary)]" checked={!!data?.list.length && data.list.every((c) => picked.has(`${c.accountId}:${c.key}`))} onChange={(e) => setPicked(e.target.checked ? new Set((data?.list ?? []).map((c) => `${c.accountId}:${c.key}`)) : new Set())} /></th>
+              <th className="px-2 py-2">Customer</th><th className="px-2 py-2">From</th><th className="px-2 py-2">Outcome</th><th className="px-2 py-2 text-right">Paid</th><th className="px-2 py-2 text-right">Tries</th><th className="px-2 py-2">First failure → paid</th><th className="px-2 py-2">Methods</th><th className="px-2 py-2">Last payment</th><th className="px-2 py-2">Noor</th><th className="px-2 py-2">Business</th><th className="px-2 py-2" />
             </tr>
           </thead>
           <tbody>
@@ -741,13 +777,16 @@ function Customers({ biz }: { biz: string | null }) {
               return (
                 <React.Fragment key={id}>
                   <tr className="cursor-pointer border-t hover:bg-muted/40" onClick={() => setOpen(open === id ? null : id)} data-customer-row={c.outcome} aria-expanded={open === id}>
+                    <td className="px-2 py-1.5" onClick={(e) => e.stopPropagation()}>
+                      <input type="checkbox" aria-label={`Tick ${c.name}`} className="accent-[var(--primary)]" checked={picked.has(id)} onChange={(e) => setPicked((p) => { const n = new Set(p); if (e.target.checked) n.add(id); else n.delete(id); return n; })} />
+                    </td>
                     <td className="px-2 py-1.5">
                       <div className="font-medium">{c.name}</div>
                       <div className="text-[11px] text-muted-foreground">{[c.phone, c.email].filter(Boolean).join(" · ")}</div>
                       {c.dup && c.paidCount === 0 && (
                         <div className="mt-0.5 text-[11px]" title={c.dup.others.map((o) => [o.name, o.phone ?? o.email, o.business].filter(Boolean).join(" / ")).join("; ")} data-duplicate={c.dup.paidElsewhere ? "paid" : c.dup.primary ? "primary" : "duplicate"}>
                           {c.dup.paidElsewhere ? (
-                            <span className="rounded bg-emerald-500/15 px-1 text-emerald-800 dark:text-emerald-200">Paid elsewhere: don&apos;t call</span>
+                            <span className="rounded bg-emerald-500/15 px-1 text-emerald-800 dark:text-emerald-200">Paid under {c.dup.paidWith ?? "the same phone or email"}: don&apos;t call</span>
                           ) : c.dup.primary ? (
                             <span className="rounded bg-sky-500/15 px-1 text-sky-800 dark:text-sky-200">Call this one ({c.dup.size - 1} duplicate{c.dup.size > 2 ? "s" : ""})</span>
                           ) : (
@@ -756,6 +795,7 @@ function Customers({ biz }: { biz: string | null }) {
                         </div>
                       )}
                     </td>
+                    <td className="px-2 py-1.5"><OriginPill o={c.origin} /></td>
                     <td className="px-2 py-1.5"><span className={cn("rounded-full border px-2 py-0.5 text-[11px] whitespace-nowrap", OUTCOME_TONE[c.outcome as Outcome])}>{OUTCOMES.find(([k]) => k === c.outcome)?.[1]}</span></td>
                     <td className="px-2 py-1.5 text-right tabular-nums">{money(c.paid, c.currency)} <span className="text-muted-foreground">({c.paidCount})</span></td>
                     <td className="px-2 py-1.5 text-right tabular-nums">{c.tries}{c.failed ? <span className="text-rose-600"> · {c.failed} failed</span> : null}</td>
@@ -768,13 +808,13 @@ function Customers({ biz }: { biz: string | null }) {
                   </tr>
                   {open === id && (
                     <tr className="border-t bg-muted/20">
-                      <td colSpan={10} className="px-3 py-2"><CustomerTries accountId={c.accountId} k={c.key} /></td>
+                      <td colSpan={12} className="px-3 py-2"><CustomerTries accountId={c.accountId} k={c.key} /></td>
                     </tr>
                   )}
                 </React.Fragment>
               );
             })}
-            {data && !data.list.length && <tr><td colSpan={10} className="px-3 py-10 text-center text-muted-foreground">{active ? "No customer matches these filters." : "No customers yet."}</td></tr>}
+            {data && !data.list.length && <tr><td colSpan={12} className="px-3 py-10 text-center text-muted-foreground">{active ? "No customer matches these filters." : "No customers yet."}</td></tr>}
           </tbody>
         </table>
       </div>

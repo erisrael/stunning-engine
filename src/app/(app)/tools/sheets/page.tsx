@@ -14,7 +14,7 @@ export default async function SheetsPage() {
     <div className="space-y-4">
       <PageHeader title="Sheets" description="A spreadsheet with Excel formulas, styles, several sheets and charts. Open and save .xlsx and .csv, and compare your workbooks with Myseed data for your team: production, your department's tasks, finance and HR." />
       <ToolsNav apps={nav} active="sheets" />
-      <SheetsClient saved={saved} canCrossCheck={seesProduction(viewer)} aiOn={tools.features.includes("ai_copy")} workspace={settings.workspace.name} who={viewer.name} />
+      <SheetsClient saved={saved} canCrossCheck={seesProduction(viewer)} aiOn={tools.features.includes("ai_copy")} workspace={settings.workspace.name} who={viewer.name} company={await (await import("@/server/company-templates")).companyShelf(viewer)} />
     </div>
   );
 }

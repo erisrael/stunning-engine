@@ -12,11 +12,13 @@
 import { all, get, nowIso, parseJson, run } from "./db";
 import { audit, WorkflowError } from "./workflow";
 import { can, type AppUser } from "./users";
+import { validGroup } from "./access-groups";
 import { TOOL_APPS, TOOL_FEATURES, type ToolApp, type ToolFeature, type Letterhead, DEFAULT_LETTERHEAD } from "@/lib/tools";
 import { cleanDesignOptions, DEFAULT_DESIGN_OPTIONS, type DesignOptions } from "@/lib/design";
 
-// Who gets something: on or off; roles (none = everyone with the hub); people always given it; people never given it.
-export type Switch = { on: boolean; roles: string[]; users: string[]; blocked: string[] };
+// Who gets something: on or off; roles (none = everyone with the hub); people always given it; people never given it;
+// groups always given it (a department, its heads or leads, a team, its leads; see access-groups.ts).
+export type Switch = { on: boolean; roles: string[]; users: string[]; blocked: string[]; groups?: string[] };
 // The company's signature and stamp pictures on letters from the Letter Generator, and when they may be used.
 export type SealPolicy = {
   signature: string | null;
@@ -51,7 +53,7 @@ const ids = (v: unknown, n = 500) => (Array.isArray(v) ? [...new Set(v.filter((x
 const sw = (v: unknown, dflt: Switch = ON): Switch => {
   if (!v || typeof v !== "object") return { ...dflt };
   const o = v as Partial<Switch>;
-  return { on: o.on ?? true, roles: Array.isArray(o.roles) ? o.roles.filter((r) => typeof r === "string" && /^[a-z][a-z0-9_]{1,39}$/.test(r)).slice(0, 100) : [], users: ids(o.users), blocked: ids(o.blocked) };
+  return { on: o.on ?? true, roles: Array.isArray(o.roles) ? o.roles.filter((r) => typeof r === "string" && /^[a-z][a-z0-9_]{1,39}$/.test(r)).slice(0, 100) : [], users: ids(o.users), blocked: ids(o.blocked), groups: Array.isArray(o.groups) ? [...new Set(o.groups.filter(validGroup))].slice(0, 200) : [] };
 };
 const IMG = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
 const pic = (v: unknown, max = 800_000) => (typeof v === "string" && IMG.test(v) && v.length <= max ? v : null);
@@ -108,7 +110,7 @@ async function cleanSwitch(s: Partial<Switch> | undefined): Promise<Switch> {
   const base = sw(s ?? { on: false });
   const users = await realPeople(base.users);
   const blocked = (await realPeople(base.blocked)).filter((x) => !users.includes(x));
-  return { on: s ? !!s.on : false, roles: base.roles, users, blocked };
+  return { on: s ? !!s.on : false, roles: base.roles, users, blocked, groups: base.groups ?? [] };
 }
 
 export async function saveToolsAccess(user: AppUser, input: Partial<Pick<ToolsConfig, "enabled" | "apps" | "features">> & { design?: Partial<ToolsConfig["design"]>; seal?: Partial<SealPolicy> }) {
@@ -159,6 +161,8 @@ export async function saveLetterhead(user: AppUser, input: Letterhead) {
 export function allowedBy(s: Switch, user: AppUser, hub: boolean) {
   if (!s.on || s.blocked.includes(user.id)) return false;
   if (s.users.includes(user.id)) return true;
+  // A group given it (a department, a team, their heads or leads) gets it even without "Tools hub" on their role.
+  if (s.groups?.some((g) => user.groups?.includes(g))) return true;
   return hub && (!s.roles.length || user.roles.some((r) => s.roles.includes(r)));
 }
 
@@ -175,7 +179,7 @@ export async function toolsFor(user: AppUser) {
   const cfg = await toolsConfig();
   const admin = can(user, "users.manage");
   const hub = can(user, "tools.use") || admin;
-  const named = [...Object.values(cfg.apps), ...Object.values(cfg.features)].some((s) => s.users.includes(user.id));
+  const named = [...Object.values(cfg.apps), ...Object.values(cfg.features)].some((s) => s.users.includes(user.id) || !!s.groups?.some((g) => user.groups?.includes(g)));
   const base = cfg.enabled && (hub || named);
   const apps = base ? TOOL_APPS.filter((a) => (admin && !cfg.apps[a.key].blocked.includes(user.id)) || allowedBy(cfg.apps[a.key], user, hub)) : [];
   const features = base ? TOOL_FEATURES.filter((f) => (admin && !cfg.features[f.key].blocked.includes(user.id)) || allowedBy(cfg.features[f.key], user, hub)).map((f) => f.key) : [];

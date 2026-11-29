@@ -1,5 +1,6 @@
 "use client";
 
+import { fetchTable, openExport } from "@/components/app/export/rich-export";
 import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -264,7 +265,11 @@ export function StructureReport({
                       if (f === "report") {
                         p.set("print", "1");
                         window.open(`/api/overview-export?${p.toString()}`, "_blank", "noopener");
-                      } else window.location.href = `/api/overview-export?${p.toString()}`;
+                      } else {
+                        // Excel and CSV open the export window: preview, columns, search, sort, grouping and totals.
+                        const all = new URLSearchParams({ format: "csv" });
+                        openExport({ title: "Production overview", format: f === "csv" ? "csv" : "xlsx", sources: { filtered: { load: () => fetchTable(`/api/overview-export?${p.toString()}`) }, all: { hint: "The whole overview, without the filters", load: () => fetchTable(`/api/overview-export?${all.toString()}`) } } });
+                      }
                     }}
                   >
                     {label}

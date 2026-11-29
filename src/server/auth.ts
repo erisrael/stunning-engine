@@ -23,8 +23,11 @@ export type Viewer = AppUser & { activeRole: Role; allRoles: Role[]; sessionId: 
 async function asRole(user: AppUser, activeRole: Role): Promise<Omit<Viewer, "sessionId" | "previewBy">> {
   if (user.roles.length <= 1) return { ...user, activeRole, allRoles: user.roles };
   const { permsFor } = await import("./users");
+  const { groupKeysFor } = await import("./access-groups");
   const leads = user.leads.filter((st) => st === activeRole);
-  return { ...user, roles: [activeRole], leads, perms: await permsFor([activeRole], leads), activeRole, allRoles: user.roles };
+  // The groups of the role worked as (its department and team), plus the person's own grants and positions.
+  const groups = groupKeysFor({ userId: user.id, roles: [activeRole], leads, positions: user.positions ?? [] });
+  return { ...user, roles: [activeRole], leads, groups, perms: await permsFor([activeRole], leads, groups), activeRole, allRoles: user.roles };
 }
 
 export const secure = () => process.env.NODE_ENV === "production" && process.env.MYSEED_INSECURE_COOKIES !== "1";

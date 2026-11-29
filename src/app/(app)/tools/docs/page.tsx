@@ -12,7 +12,7 @@ export default async function DocsPage() {
     <div className="space-y-4">
       <PageHeader title="Documents" description="Write documents from ready layouts (minutes, reports, proposals, procedures, memos) and export them to Word or PDF." />
       <ToolsNav apps={nav} active="docs" />
-      <DocsClient files={await listFiles(viewer, "doc")} author={viewer.name} letterhead={tools.letterhead} notion={tools.features.includes("notion")} />
+      <DocsClient files={await listFiles(viewer, "doc")} author={viewer.name} letterhead={tools.letterhead} notion={tools.features.includes("notion")} company={await (await import("@/server/company-templates")).companyShelf(viewer)} />
     </div>
   );
 }

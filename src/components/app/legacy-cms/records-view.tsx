@@ -15,6 +15,7 @@ import { DATE_PRESETS } from "@/lib/date-presets";
 import { CMS_OPS, CMS_QUICK, cmsDefaultOp, cmsOpsFor, emptyGroup, isGroup, opNeedsSecond, opNeedsValue, type CmsColumnsConfig, type CmsCond, type CmsGroup, type CmsRecordsView } from "@/lib/cms-query";
 import type { CmsField } from "@/server/cms-fields";
 import * as A from "@/app/actions/cms-query";
+import { openExport, tableFromCsv, tableOf } from "@/components/app/export/rich-export";
 
 // Legacy CMS › Records (Update 1.2, Phase 4): the stored Noor rows of any resource, filtered, sorted and paged by the
 // database. Quick filters for the fields the spec names, a builder for AND / OR groups of conditions, saved views,
@@ -116,18 +117,16 @@ export function CmsRecordsView({ resources }: { resources: { slug: string; label
     setViews(r.data ?? []);
     toast.success("View saved.");
   };
-  const exportCsv = async () => {
-    setExporting(true);
-    const r = await A.cmsExportRecordsAction({ resource, filter, search, sort, columns: effective });
-    setExporting(false);
-    if (!r.ok) return void toast.error(r.error);
-    const url = URL.createObjectURL(new Blob([r.data!.csv], { type: "text/csv;charset=utf-8" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = r.data!.filename;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast.success(`${r.data!.rows.toLocaleString()} rows exported.`);
+  // The export window: the rows with the filters and search on screen, or every row of the table.
+  const exportCsv = () => {
+    const load = async (all: boolean) => {
+      setExporting(true);
+      const r = await A.cmsExportRecordsAction({ resource, filter: all ? emptyGroup() : filter, search: all ? "" : search, sort, columns: effective });
+      setExporting(false);
+      if (!r.ok) throw new Error(r.error);
+      return tableFromCsv(r.data!.csv);
+    };
+    openExport({ title: `Noor ${resource}`, columns: undefined, sources: { filtered: { count: data?.total ?? null, load: () => load(false) }, all: { hint: "Every saved row of this table", load: () => load(true) } } });
   };
 
   if (!resources.length) return <EmptyState title="No Noor table is open to you" description="Admin opens Noor tables in Admin, Noor access." />;

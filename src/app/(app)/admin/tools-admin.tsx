@@ -21,12 +21,18 @@ import { clearWhite } from "@/components/app/image-tools";
 type Row = { key: string; label: string; hint: string };
 type Person = { id: string; name: string; roles: string[] };
 
-// Who gets something: roles, plus people always given it, plus people never given it.
+// Departments, their heads and leads, teams and team leads, for "who gets it" (Admin, Access by group).
+const GroupOptions = React.createContext<{ value: string; label: string; hint?: string }[]>([]);
+
+// Who gets something: roles, plus groups (a department, its heads or leads, a team, its leads) given it whatever
+// their role, plus people always given it, plus people never given it.
 function WhoPicker({ s, set, roles, people, label, everyone = "Everyone with Tools hub" }: { s: Sw; set: (n: Partial<Sw>) => void; roles: { value: string; label: string }[]; people: { value: string; label: string }[]; label: string; everyone?: string }) {
   const [open, setOpen] = React.useState(s.users.length > 0 || s.blocked.length > 0);
+  const groups = React.useContext(GroupOptions);
   return (
     <div className="space-y-1.5">
       <MultiSelect label={`Roles for ${label}`} options={roles} value={s.roles} onChange={(v: string[]) => set({ roles: v })} placeholder={everyone} />
+      {groups.length > 0 && <MultiSelect label={`Departments, teams and leads who get ${label}`} options={groups} value={s.groups ?? []} onChange={(v: string[]) => set({ groups: v })} placeholder="Add a department, its heads or leads, a team or team leads" />}
       <button type="button" className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground" onClick={() => setOpen(!open)} aria-expanded={open}>
         <ChevronDownIcon className={cn("size-3 transition-transform", !open && "-rotate-90")} /> People ({s.users.length} added, {s.blocked.length} left out)
       </button>
@@ -40,7 +46,8 @@ function WhoPicker({ s, set, roles, people, label, everyone = "Everyone with Too
   );
 }
 
-export function ToolsAdmin({ initial, roles, people = [], gptClients = [] }: { initial: ToolsConfig; roles: { key: string; label: string }[]; people?: Person[]; gptClients?: { client_id: string; name: string; created_at: string; revoked_at: string | null }[] }) {
+export function ToolsAdmin({ initial, roles, people = [], gptClients = [], groups = [] }: { initial: ToolsConfig; roles: { key: string; label: string }[]; people?: Person[]; gptClients?: { client_id: string; name: string; created_at: string; revoked_at: string | null }[]; groups?: { key: string; label: string; kind: string }[] }) {
+  const groupOpts = React.useMemo(() => groups.filter((g) => g.kind !== "person" && g.kind !== "role").map((g) => ({ value: g.key, label: g.label, hint: g.kind })), [groups]);
   const router = useRouter();
   const [c, setC] = React.useState(initial);
   const [busy, setBusy] = React.useState(false);
@@ -83,6 +90,7 @@ export function ToolsAdmin({ initial, roles, people = [], gptClients = [] }: { i
   };
 
   return (
+    <GroupOptions.Provider value={groupOpts}>
     <div className="space-y-4">
       <Card>
         <CardHeader>
@@ -92,7 +100,7 @@ export function ToolsAdmin({ initial, roles, people = [], gptClients = [] }: { i
             <Link className="underline" href="/admin?tab=permissions">
               Roles &amp; permissions
             </Link>
-            ), people who always get it whatever their role, and people left out. People given a connection connect their own account (their own Notion, Claude or ChatGPT). Notes, documents and reminders are private to each person.
+            ), departments, their heads or leads, teams and team leads who get it whatever their role, people who always get it, and people left out. Other rights (Correspondence, approving, exporting) can be given to the same groups in <Link className="underline" href="/admin?tab=access-groups">Access by group</Link>. People given a connection connect their own account (their own Notion, Claude or ChatGPT). Notes, documents and reminders are private to each person.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
@@ -113,6 +121,7 @@ export function ToolsAdmin({ initial, roles, people = [], gptClients = [] }: { i
       <DesignAdmin c={c} setC={setC} roles={options} people={peopleOpts} onSave={() => saveAll("design")} busy={busy} />
       <SealAdmin c={c} setC={setC} roles={options} people={peopleOpts} onSave={() => saveAll("seal")} busy={busy} />
     </div>
+    </GroupOptions.Provider>
   );
 }
 

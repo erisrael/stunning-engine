@@ -94,12 +94,16 @@ export function cleanWidgets(list: unknown): ChapaWidget[] {
 
 export type ChapaSettings = {
   rules: { pendingMinutes: number; autoSendTime: string | null; dedupeHours: number; defaultSyncMinutes: number };
+  // Where a payment came from, told by its email: payments from the Noor app carry one of these emails (a * matches
+  // anything, as *@noor.app); every other payment is a donation from the website (myseed.com.et).
+  origins: { noorEmails: string[] };
   // "*" applies to every business; a business id overrides it for that business.
   access: Record<string, Partial<Record<ChapaAction, ChapaActionRule>>>;
 };
 export const CHAPA_ROLES = ["admin", "finance_manager", "accountant", "owner", "support"] as const;
 export const DEFAULT_CHAPA_SETTINGS: ChapaSettings = {
   rules: { pendingMinutes: 30, autoSendTime: null, dedupeHours: 24, defaultSyncMinutes: 15 },
+  origins: { noorEmails: ["noor@gmail.com"] },
   access: {
     "*": {
       view: { enabled: true, roles: ["admin", "finance_manager", "accountant", "owner"] },
@@ -120,6 +124,22 @@ export const phoneKey = (v: unknown) => {
   const d = String(v ?? "").replace(/\D/g, "");
   return d.length >= 9 ? d.slice(-9) : d;
 };
+
+// A payment's origin: the Noor app, or a donation on the website.
+export type ChapaOrigin = "noor" | "donation";
+export const CHAPA_ORIGINS = [["noor", "Noor app"], ["donation", "Website donation (myseed.com.et)"]] as const;
+export const CHAPA_ORIGIN_LABEL: Record<ChapaOrigin, string> = { noor: "Noor app", donation: "Website donation" };
+// Patterns as typed by Admin: lower case, * for anything. A payment with no email is from the website.
+export const cleanOriginPatterns = (v: unknown) =>
+  (Array.isArray(v) ? v : String(v ?? "").split(/[\s,;]+/))
+    .map((x) => String(x).trim().toLowerCase())
+    .filter((x) => /^[a-z0-9._%+*@-]{3,120}$/.test(x))
+    .slice(0, 20);
+export function originOf(email: string | null | undefined, patterns: string[]): ChapaOrigin {
+  const e = String(email ?? "").trim().toLowerCase();
+  if (!e) return "donation";
+  return patterns.some((p) => new RegExp(`^${p.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`).test(e)) ? "noor" : "donation";
+}
 
 export type ChapaTx = {
   accountId: string;
@@ -145,4 +165,5 @@ export type ChapaTx = {
   providerUpdatedAt?: string | null;
   lastWebhookAt?: string | null;
   undated?: boolean;
+  origin?: ChapaOrigin;
 };

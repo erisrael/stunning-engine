@@ -36,7 +36,7 @@ function guess(headers: string[]) {
   return { code: find(/\b(code|item[_ ]?code|id|camera)\b/), title: find(/\b(title|name|part|lesson)\b/), teacher: find(/\b(teacher|presenter|instructor|tutor)\b/) };
 }
 
-export function SheetsClient({ saved: initialSaved, canCrossCheck, aiOn, workspace, who }: { saved: Saved[]; canCrossCheck: boolean; aiOn: boolean; workspace: string; who: string }) {
+export function SheetsClient({ saved: initialSaved, canCrossCheck, aiOn, workspace, who, company }: { saved: Saved[]; canCrossCheck: boolean; aiOn: boolean; workspace: string; who: string; company?: { canManage: boolean; groups?: { key: string; label: string }[] } }) {
   const [book, setBook] = React.useState<BookData | null>(null);
   const [title, setTitle] = React.useState("Untitled workbook");
   const [fileId, setFileId] = React.useState<string | null>(null);
@@ -250,6 +250,7 @@ export function SheetsClient({ saved: initialSaved, canCrossCheck, aiOn, workspa
           </CardContent>
           <CardContent>
             <TemplateShelf<BookData>
+              company={company}
               kind="tpl_sheet"
               accept=".xlsx,.xltx,.csv"
               label="Import a template (.xlsx, .xltx)"

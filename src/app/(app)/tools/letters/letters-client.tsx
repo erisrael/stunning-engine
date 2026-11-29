@@ -27,7 +27,11 @@ import { cn } from "@/lib/utils";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { TemplateShelf } from "@/components/app/tools/template-shelf";
 import { docxToBlocks } from "@/components/app/corr/docx-import";
-import { designFromWord } from "@/components/app/tools/letter-word";
+import { bandElements, designFromWord } from "@/components/app/tools/letter-word";
+import { LetterHFButton } from "@/components/app/tools/letter-hf";
+import { hfBandHtml, hfDocxBands, hfHeights, hfPrintFrame } from "@/components/app/tools/hf-render";
+import { DEFAULT_NUMBERING, hfValues, type Fields, type HeaderFooter } from "@/components/app/tools/page-layout";
+import { getCompanyTemplateAction, listCompanyTemplatesAction } from "@/app/actions/tools";
 
 // A Word letter's text for the Write tab: the subject, salutation and closing found by their usual words, the rest
 // as the body. Its look is kept as the template's design (letter-word.ts).
@@ -68,11 +72,13 @@ type Letter = {
   fields?: Record<string, string>;
   design?: Design | null;
   seal?: { signature: boolean; stamp: boolean };
+  // The header and footer: null for the company letterhead (Admin's), or one chosen or designed (letter-hf.tsx).
+  hf?: HeaderFooter | null;
 };
 type Mode = "write" | "design" | "preview";
 type Seal = Omit<SealPolicy, "who"> | null;
 
-const blank = (lh: Letterhead, author: { name: string; title: string | null }): Letter => ({
+const blank = (lh: Letterhead, author: { name: string; title: string | null }, hf: HeaderFooter | null = null): Letter => ({
   ref: "",
   date: new Date().toISOString().slice(0, 10),
   recipientName: "",
@@ -89,6 +95,7 @@ const blank = (lh: Letterhead, author: { name: string; title: string | null }): 
   enclosures: "",
   fields: {},
   design: null,
+  hf,
 });
 
 const longDate = (d: string) => (d ? new Date(`${d}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) : "");
@@ -135,12 +142,12 @@ function footHtml(lh: Letterhead) {
 }
 
 // The letter in the locked official layout, as HTML (all text escaped).
-function letterHtml(l: Letter, lh: Letterhead, seal: Seal, on: { signature: boolean; stamp: boolean }) {
+function letterHtml(l: Letter, lh: Letterhead, seal: Seal, on: { signature: boolean; stamp: boolean }, withLetterhead = true) {
   const v = valuesOf(l, lh);
   const f = (s: string) => fillLetter(s, v);
   const sig = on.signature && seal?.signature ? `<img class="ltr-sig" src="${esc(seal.signature)}" alt="Signature" style="height:${seal.signHeight}mm">` : "";
   const stamp = on.stamp && seal?.stamp ? `<img class="ltr-stamp ${seal.placement === "over" ? "ltr-over" : ""}" src="${esc(seal.stamp)}" alt="Stamp" style="height:${seal.stampSize}mm;opacity:${seal.stampOpacity}">` : "";
-  return `${headHtml(lh)}
+  return `${withLetterhead ? headHtml(lh) : ""}
 <div class="ltr-meta"><div>Ref: ${esc(l.ref || "—")}</div><div>Date: ${esc(longDate(l.date))}</div></div>
 <div class="ltr-to">${[l.recipientName && `<b>${esc(l.recipientName)}</b>`, l.recipientTitle && esc(l.recipientTitle), l.organisation && esc(l.organisation), ...l.address.split("\n").filter(Boolean).map(esc)].filter(Boolean).join("<br>")}</div>
 ${l.subject ? `<div class="ltr-subj">Subject: ${esc(f(l.subject))}</div>` : ""}
@@ -149,7 +156,7 @@ ${paragraphs(f(l.body)).map((p) => `<p class="ltr-body">${inlineHtml(p)}</p>`).j
 <p class="ltr-close">${esc(l.closing)}</p>
 <div class="ltr-sign"><div class="ltr-mark">${sig}${stamp}</div><div class="ltr-line"></div><b>${esc(l.signName)}</b><br>${esc(l.signTitle)}${on.signature && seal?.note ? `<div class="ltr-small">${esc(seal.note)}</div>` : ""}</div>
 ${l.enclosures ? `<p class="ltr-small">Enclosures: ${esc(l.enclosures)}</p>` : ""}${l.cc ? `<p class="ltr-small">CC: ${esc(l.cc)}</p>` : ""}
-${footHtml(lh)}`;
+${withLetterhead ? footHtml(lh) : ""}`;
 }
 const letterCss = (lh: Letterhead) => `
 @page{size:A4;margin:16mm 22mm 26mm}
@@ -168,11 +175,12 @@ p{margin:0 0 3mm}.ltr-body{text-align:left}.ltr-close{margin-top:5mm}.ltr-sign{m
 
 const brandOf = (lh: Letterhead): Brand => ({ company: lh.company, tagline: lh.tagline, address: lh.address, phone: lh.phone, email: lh.email, website: lh.website, footer: lh.footer, primary: lh.primary, accent: lh.accent, hasLogo: true });
 
-export function LettersClient({ files: initialFiles, letterhead: initialLh, canEditLetterhead, author, tab: initialTab, design: designOpts, seal }: { files: SavedFile[]; letterhead: Letterhead; canEditLetterhead: boolean; author: { name: string; title: string | null }; tab: string; design: DesignOptions | null; seal: Seal }) {
+export function LettersClient({ files: initialFiles, letterhead: initialLh, canEditLetterhead, author, tab: initialTab, design: designOpts, seal, company, defaultHf = null }: { files: SavedFile[]; letterhead: Letterhead; canEditLetterhead: boolean; author: { name: string; title: string | null }; tab: string; design: DesignOptions | null; seal: Seal; company?: { canManage: boolean; groups?: { key: string; label: string }[] }; defaultHf?: HeaderFooter | null }) {
   const [lh, setLh] = React.useState(initialLh);
   const [files, setFiles] = React.useState(initialFiles);
   const [id, setId] = React.useState<string | null>(null);
-  const [l, setL] = React.useState<Letter>(() => blank(initialLh, author));
+  // New letters start with the company's default header and footer when Admin set one, else the letterhead.
+  const [l, setL] = React.useState<Letter>(() => blank(initialLh, author, defaultHf));
   const [busy, setBusy] = React.useState<string | null>(null);
   const [tab, setTab] = React.useState(initialTab);
   const bodyRef = React.useRef<HTMLTextAreaElement>(null);
@@ -186,19 +194,22 @@ export function LettersClient({ files: initialFiles, letterhead: initialLh, canE
     if (!r.ok) return toast.error(r.error);
     const f = r.data as { id: string; data: Letter };
     setId(f.id);
-    setL({ ...blank(lh, author), ...f.data, design: f.data.design ? cleanDesign(f.data.design) : null });
+    setL({ ...blank(lh, author), ...f.data, design: f.data.design ? cleanDesign(f.data.design) : null, hf: f.data.hf ?? null });
   };
   useOpenFromLink(openSaved);
   const tmpl = LETTER_LIBRARY.find((t) => t.key === l.template) ?? null;
   const values = valuesOf(l, lh);
   const title = fillLetter(l.subject, values) || `Letter to ${l.recipientName || "recipient"}`;
+  const hfFields: Fields = { title, author: l.signName, date: longDate(l.date), company: lh.company, address: lh.address, phone: lh.phone, email: lh.email, website: lh.website };
+  const logoUrl = lh.logo || "/api/branding/logo";
+  const hfH = l.hf ? hfHeights(l.hf) : { header: 0, footer: 0 };
   const on = sealOn(l, seal);
   const forced = !!seal && (seal.use === "always" || (!!l.template && seal.required.includes(l.template)));
   const sealHere = !!seal && (!seal.templates.length || (!!l.template && seal.templates.includes(l.template)) || forced);
   const extras = { logo: lh.logo || "/api/branding/logo", signature: on.signature ? seal!.signature : null, stamp: on.stamp ? seal!.stamp : null };
 
   // A letter's design, built from what was written when it is first opened in design mode.
-  const buildDesign = (from: Letter = l) =>
+  const buildDesign = (from: Letter = l) => withHF(from.hf ?? null,
     letterDesign(brandOf(lh), {
       ref: from.ref || "{{document_number}}",
       date: longDate(from.date),
@@ -211,7 +222,16 @@ export function LettersClient({ files: initialFiles, letterhead: initialLh, canE
       signTitle: from.signTitle,
       cc: from.cc,
       enclosures: from.enclosures,
-    }, (LETTER_LIBRARY.find((t) => t.key === from.template)?.design as "classic") ?? "classic");
+    }, (LETTER_LIBRARY.find((t) => t.key === from.template)?.design as "classic") ?? "classic"));
+  // The design's letterhead parts swapped for the chosen header and footer (the letter's text moved below a taller one).
+  const withHF = (hf: HeaderFooter | null, d: Design): Design => {
+    if (!hf) return d;
+    const vals = { ...hfValues(hfFields), ...values };
+    const head = bandElements(hf, "header", d.w, d.h, vals);
+    const foot = bandElements(hf, "footer", d.w, d.h, vals);
+    const shift = Math.max(0, head.height + 6 - 36);
+    return { ...d, pages: d.pages.map((p) => ({ ...p, elements: [...head.elements, ...foot.elements, ...p.elements.filter((e) => !e.name?.startsWith("Letterhead")).map((e) => ({ ...e, y: e.y + shift }))] })) };
+  };
   const setMode = (m: Mode) => {
     if (m === "design" && !l.design) set({ design: buildDesign() });
     setModeRaw(m);
@@ -239,7 +259,36 @@ export function LettersClient({ files: initialFiles, letterhead: initialLh, canE
     })();
     return () => void (off = true);
   }, [canDesign]);
-  const myTemplates = mine.map((t) => ({ key: `mine-${t.id}`, label: t.title, hint: `Your template: ${t.title}`, design: () => (t.data.design ? cleanDesign(t.data.design) : buildDesign({ ...blank(lh, author), ...t.data })) }));
+  // Company letter templates (Admin's), for the design ribbon, before the person's own.
+  const [companyTpl, setCompanyTpl] = React.useState<{ id: string; title: string; data: Partial<Letter> }[]>([]);
+  React.useEffect(() => {
+    if (!canDesign) return;
+    let off = false;
+    void (async () => {
+      const r = await listCompanyTemplatesAction("letter");
+      if (!r.ok) return;
+      const got: { id: string; title: string; data: Partial<Letter> }[] = [];
+      for (const t of ((r.data ?? []) as { id: string; title: string }[]).slice(0, 12)) {
+        const f = await getCompanyTemplateAction("letter", t.id);
+        if (f.ok) got.push({ id: t.id, title: t.title, data: (f.data as { data: Partial<Letter> }).data });
+      }
+      if (!off) setCompanyTpl(got);
+    })();
+    return () => void (off = true);
+  }, [canDesign]);
+  const asDesign = (data: Partial<Letter>) => (data.design ? cleanDesign(data.design) : buildDesign({ ...blank(lh, author), ...data }));
+  const myTemplates = [
+    ...companyTpl.map((t) => ({ key: `company-${t.id}`, label: t.title, hint: `Company template: ${t.title}`, design: () => asDesign(t.data) })),
+    ...mine.map((t) => ({ key: `mine-${t.id}`, label: t.title, hint: `Your template: ${t.title}`, design: () => asDesign(t.data) })),
+  ];
+
+  // A new header and footer: the page, the PDF and Word use it; the design is rebuilt with it (after asking).
+  const setHF = (hf: HeaderFooter | null, label: string) => {
+    const next = { ...l, hf };
+    if (l.design && canDesign && confirm(`Use "${label}" in the design too? The design is rebuilt from the text (Undo in the design brings the old one back).`)) setL({ ...next, design: buildDesign(next) });
+    else setL(next);
+    toast.success(`Header and footer: ${label}`);
+  };
 
   const applyTemplate = (t: LetterTemplate) => {
     if ((l.body.trim() || l.design) && !confirm("Replace the letter's text with this template?")) return;
@@ -332,7 +381,7 @@ export function LettersClient({ files: initialFiles, letterhead: initialLh, canE
                     setFiles={setFiles}
                     current={id}
                     newLabel="New letter"
-                    onNew={() => (setId(null), setL(blank(lh, author)))}
+                    onNew={() => (setId(null), setL(blank(lh, author, defaultHf)))}
                     onOpen={openSaved}
                   />
                 </PopoverContent>
@@ -347,13 +396,14 @@ export function LettersClient({ files: initialFiles, letterhead: initialLh, canE
                     kind="tpl_letter"
                     accept=".docx,.dotx"
                     label="Import a Word letter (.docx, .dotx)"
-                    saveCurrent={{ title: title || l.subject || "Letter template", data: { subject: l.subject, salutation: l.salutation, body: l.body, closing: l.closing, signName: l.signName, signTitle: l.signTitle, cc: l.cc, enclosures: l.enclosures, template: l.template, fields: l.fields, design: l.design ? cleanDesign(l.design) : null, seal: l.seal } }}
+                    company={company}
+                    saveCurrent={{ title: title || l.subject || "Letter template", data: { subject: l.subject, salutation: l.salutation, body: l.body, closing: l.closing, signName: l.signName, signTitle: l.signTitle, cc: l.cc, enclosures: l.enclosures, template: l.template, fields: l.fields, design: l.design ? cleanDesign(l.design) : null, seal: l.seal, hf: l.hf ? { ...l.hf, raw: undefined } : null } }}
                     onImport={async (f) => ({ title: f.name.replace(/\.[^.]+$/, ""), data: { ...(await letterFromWord(f)), design: canDesign ? await designFromWord(f, brandOf(lh), canEditLetterhead) : null } })}
                     onKept={(tid, name, data) => setMine((m) => [{ id: tid, title: name, data }, ...m])}
                     onDeleted={(tid) => setMine((m) => m.filter((x) => x.id !== tid))}
                     onUse={(d) => {
                       setId(null);
-                      setL({ ...blank(lh, author), ...d, design: d.design ? cleanDesign(d.design) : null });
+                      setL({ ...blank(lh, author, defaultHf), ...d, design: d.design ? cleanDesign(d.design) : null, hf: d.hf === undefined ? (defaultHf ?? null) : (d.hf ?? null) });
                       // A template with its own design opens as it looks.
                       if (d.design && canDesign && !lockedMode) setModeRaw("design");
                       setShelfOpen(false);
@@ -361,6 +411,7 @@ export function LettersClient({ files: initialFiles, letterhead: initialLh, canE
                   />
                 </PopoverContent>
               </Popover>
+              <LetterHFButton value={l.hf ?? null} onChange={setHF} letterhead={lh} fields={hfFields} canManage={!!company?.canManage} />
               {sealHere && seal && (
                 <span className="inline-flex items-center gap-3 rounded-md border px-2 py-1 text-xs">
                   {seal.signature && (
@@ -382,7 +433,11 @@ export function LettersClient({ files: initialFiles, letterhead: initialLh, canE
                 </Button>
                 {mode !== "design" && !l.design && (
                   <>
-                    <Button size="sm" variant="outline" onClick={() => printHtml(title, letterHtml(l, lh, seal, sealFor("pdf")), letterCss(lh))}>
+                    <Button size="sm" variant="outline" onClick={() => {
+                      if (!l.hf) return printHtml(title, letterHtml(l, lh, seal, sealFor("pdf")), letterCss(lh));
+                      const framed = hfPrintFrame(l.hf, hfFields, logoUrl, letterHtml(l, lh, seal, sealFor("pdf"), false), { top: 16, bottom: 18, left: 22, right: 22 });
+                      printHtml(title, framed.html, `${letterCss(lh)}\n${framed.css}`);
+                    }}>
                       <PrinterIcon /> PDF
                     </Button>
                     <Button
@@ -393,7 +448,12 @@ export function LettersClient({ files: initialFiles, letterhead: initialLh, canE
                         setBusy("docx");
                         try {
                           const logo = await logoBytes(lh);
-                          downloadBlob(await blocksDocx({ title, blocks: wordBlocks(), letterhead: { ...lh, logoData: logo?.data ?? null, logoType: logo?.type } }), safeName(title, "docx"));
+                          const letterheadBytes = { ...lh, logoData: logo?.data ?? null, logoType: logo?.type };
+                          if (l.hf) {
+                            const { bands, hf } = await hfDocxBands(l.hf, hfFields, logoUrl, 210);
+                            const m = { top: Math.max(16, hfH.header ? hfH.header + 6 : 22), bottom: Math.max(16, hfH.footer ? hfH.footer + 5 : 20), left: 22, right: 22 };
+                            downloadBlob(await blocksDocx({ title, blocks: wordBlocks(), letterhead: letterheadBytes, layout: { layout: { source: "custom", hf, numbering: DEFAULT_NUMBERING, cover: null }, hf, fields: hfFields, page: { w: 210, h: 297, margins: m }, pageNumbers: false, bands } }), safeName(title, "docx"));
+                          } else downloadBlob(await blocksDocx({ title, blocks: wordBlocks(), letterhead: letterheadBytes }), safeName(title, "docx"));
                         } catch {
                           toast.error("The Word file could not be made.");
                         }
@@ -438,7 +498,7 @@ export function LettersClient({ files: initialFiles, letterhead: initialLh, canE
                   <div className="overflow-x-auto p-6">
                     <div className="mx-auto w-[210mm] max-w-full bg-white px-[22mm] pt-[14mm] pb-[12mm] text-[10.5pt] leading-[1.5] text-[#1f2937] shadow-[0_1px_3px_rgba(0,0,0,.12),0_8px_24px_rgba(0,0,0,.08)]" style={{ fontFamily: "Inter, 'Segoe UI', Arial, 'Noto Sans Ethiopic', sans-serif" }}>
                       <style>{letterCss(lh)}</style>
-                      <div dangerouslySetInnerHTML={{ __html: headHtml(lh) }} />
+                      {l.hf ? <div className="-mx-[22mm] -mt-[14mm] mb-[4mm]" data-letter-header dangerouslySetInnerHTML={{ __html: hfBandHtml(l.hf, "header", hfFields, logoUrl) || "<div style=\"height:8mm\"></div>" }} /> : <div dangerouslySetInnerHTML={{ __html: headHtml(lh) }} />}
                       <div className="mt-[7mm] mb-[5mm] flex justify-between text-[9pt] text-slate-600">
                         <span>Ref: {l.ref || "—"}</span>
                         <span>Date: {longDate(l.date)}</span>
@@ -467,7 +527,7 @@ export function LettersClient({ files: initialFiles, letterhead: initialLh, canE
                         <PageField value={l.enclosures} placeholder="Enclosures (optional)" onChange={(enclosures) => set({ enclosures })} />
                         <PageField value={l.cc} placeholder="CC (optional)" onChange={(cc) => set({ cc })} />
                       </div>
-                      <div dangerouslySetInnerHTML={{ __html: footHtml(lh) }} />
+                      {l.hf ? <div className="-mx-[22mm] -mb-[12mm] mt-[16mm]" data-letter-footer dangerouslySetInnerHTML={{ __html: hfBandHtml(l.hf, "footer", hfFields, logoUrl) }} /> : <div dangerouslySetInnerHTML={{ __html: footHtml(lh) }} />}
                     </div>
                   </div>
                 </div>
@@ -537,7 +597,9 @@ export function LettersClient({ files: initialFiles, letterhead: initialLh, canE
             {mode === "preview" && !l.design && (
               <div className="mx-auto max-w-[210mm] rounded-md border bg-white p-10 text-[13px] leading-relaxed text-slate-900 shadow-md">
                 <style>{letterCss(lh)}</style>
-                <div dangerouslySetInnerHTML={{ __html: letterHtml(l, lh, seal, on) }} />
+                {l.hf && <div className="-mx-10 -mt-10 mb-4" dangerouslySetInnerHTML={{ __html: hfBandHtml(l.hf, "header", hfFields, logoUrl) }} />}
+                <div dangerouslySetInnerHTML={{ __html: letterHtml(l, lh, seal, on, !l.hf) }} />
+                {l.hf && <div className="-mx-10 -mb-10 mt-8" dangerouslySetInnerHTML={{ __html: hfBandHtml(l.hf, "footer", hfFields, logoUrl) }} />}
               </div>
             )}
           </div>

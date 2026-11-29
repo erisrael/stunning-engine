@@ -1,6 +1,7 @@
 import type { Audience } from "@/lib/help";
 import { all, get, parseJson } from "./db";
 import { getPermissionMatrix } from "./settings";
+import { grantedCaps, groupKeysFor, positionsFor, type PositionRow } from "./access-groups";
 import { leadKey, type Capability, type Role, type Stage } from "@/lib/domain";
 
 export type Scope = { gradeId: string | null; subjectId: string | null };
@@ -47,6 +48,9 @@ export type AppUser = {
   leads: Stage[];
   // Team members flagged in Admin see only items assigned to them.
   ownWorkOnly: boolean;
+  // Department positions, and the groups the person is in (Access by group, access-groups.ts).
+  positions?: PositionRow[];
+  groups?: string[];
 };
 
 type UserRow = {
@@ -73,19 +77,21 @@ type Related = {
   roles: { user_id: string; role: Role }[];
   scopes: { user_id: string; grade_id: string | null; subject_id: string | null }[];
   leads: { user_id: string; stage: Stage }[];
+  positions: (PositionRow & { user_id: string })[];
 };
 
 // Roles, scopes and led teams for the given users in one round of parallel queries (each query is a
 // network round trip to a hosted database, so they are batched rather than run per user).
 async function related(ids: string[]): Promise<Related> {
-  if (!ids.length) return { roles: [], scopes: [], leads: [] };
+  if (!ids.length) return { roles: [], scopes: [], leads: [], positions: [] };
   const list = ids.map(() => "?").join(", ");
-  const [roles, scopes, leads] = await Promise.all([
+  const [roles, scopes, leads, positions] = await Promise.all([
     all<Related["roles"][number]>(`SELECT user_id, role FROM role_assignments WHERE user_id IN (${list}) ORDER BY role`, ...ids),
     all<Related["scopes"][number]>(`SELECT user_id, grade_id, subject_id FROM access_scopes WHERE user_id IN (${list})`, ...ids),
     all<Related["leads"][number]>(`SELECT user_id, stage FROM team_leads WHERE user_id IN (${list}) ORDER BY stage`, ...ids),
+    positionsFor(ids),
   ]);
-  return { roles, scopes, leads };
+  return { roles, scopes, leads, positions };
 }
 
 async function hydrate(row: UserRow, rel?: Related): Promise<AppUser> {
@@ -93,6 +99,8 @@ async function hydrate(row: UserRow, rel?: Related): Promise<AppUser> {
   const roles = data.roles.filter((r) => r.user_id === row.id).map((r) => r.role);
   const scopes = data.scopes.filter((s) => s.user_id === row.id).map((s) => ({ gradeId: s.grade_id, subjectId: s.subject_id }));
   const leads = data.leads.filter((l) => l.user_id === row.id).map((l) => l.stage);
+  const positions = data.positions.filter((p) => p.user_id === row.id).map((p) => ({ department: p.department, position: p.position }));
+  const groups = groupKeysFor({ userId: row.id, roles, leads, positions });
   return {
     id: row.id,
     name: row.name,
@@ -106,18 +114,22 @@ async function hydrate(row: UserRow, rel?: Related): Promise<AppUser> {
     active: !!row.active,
     phone: row.phone,
     bio: row.bio,
-    perms: await permsFor(roles, leads),
+    perms: await permsFor(roles, leads, groups),
     leads,
     ownWorkOnly: !!row.own_work_only,
+    positions,
+    groups,
   };
 }
 
-// Capabilities come from the permission matrix in settings (Admin, Roles and permissions): roles plus led teams.
-export async function permsFor(roles: Role[], leads: Stage[] = []): Promise<Capability[]> {
+// Capabilities come from the permission matrix in settings (Admin, Roles and permissions): roles plus led teams,
+// plus what Admin gave the person's groups (Admin, Access by group).
+export async function permsFor(roles: Role[], leads: Stage[] = [], groups: string[] = []): Promise<Capability[]> {
   const matrix = await getPermissionMatrix();
   const out = new Set<Capability>();
   for (const r of roles) for (const c of matrix[r] ?? []) out.add(c);
   for (const st of leads) for (const c of matrix[leadKey(st)]) out.add(c);
+  if (groups.length) for (const c of await grantedCaps(groups)) out.add(c);
   return [...out];
 }
 

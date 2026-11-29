@@ -4,6 +4,7 @@ import { requireViewer } from "@/server/auth";
 import { wrap } from "@/server/action-result";
 import * as d from "@/server/tools-data";
 import * as t from "@/server/tools";
+import * as ct from "@/server/company-templates";
 import type { Letterhead } from "@/lib/tools";
 
 // Tools hub actions. Each checks the person may use the app (Admin, Tools hub) and touches only their own rows.
@@ -109,4 +110,18 @@ export async function createGptClientAction(input: { name: string; redirectUris:
 }
 export async function revokeGptClientAction(clientId: string) {
   return wrap(async () => (await import("@/server/oauth")).revokeGptClient(await requireViewer(), clientId));
+}
+
+// Company templates (Admin keeps them for everyone): letters, headers and footers, documents, slides and sheets.
+export async function listCompanyTemplatesAction(kind: ct.CompanyKind) {
+  return wrap(async () => ct.listCompanyTemplates(await requireViewer(), kind), quiet);
+}
+export async function getCompanyTemplateAction(kind: ct.CompanyKind, id: string) {
+  return wrap(async () => ct.getCompanyTemplate(await requireViewer(), kind, id), quiet);
+}
+export async function saveCompanyTemplateAction(kind: ct.CompanyKind, input: Parameters<typeof ct.saveCompanyTemplate>[2]) {
+  return wrap(async () => ct.saveCompanyTemplate(await requireViewer(), kind, input), quiet);
+}
+export async function deleteCompanyTemplateAction(kind: ct.CompanyKind, id: string) {
+  return wrap(async () => ct.deleteCompanyTemplate(await requireViewer(), kind, id), quiet);
 }

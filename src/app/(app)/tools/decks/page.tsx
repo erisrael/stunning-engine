@@ -17,7 +17,7 @@ export default async function DecksPage() {
     <div className="space-y-4">
       <PageHeader title="Slides" description="Build slides from ready layouts, or design them freely (text, pictures, shapes, tables, icons) and present full screen. Open .pptx files and export to PowerPoint, PDF or pictures." />
       <ToolsNav apps={nav} active="decks" />
-      <DecksClient files={files} templates={t.templates} defaultTemplate={t.defaultId} workspace={settings.workspace.name} design={await designFor(viewer, "decks")} brand={{ company: lh.company, tagline: lh.tagline, address: lh.address, phone: lh.phone, email: lh.email, website: lh.website, footer: lh.footer, primary: lh.primary, accent: lh.accent, hasLogo: true }} />
+      <DecksClient files={files} templates={t.templates} defaultTemplate={t.defaultId} workspace={settings.workspace.name} design={await designFor(viewer, "decks")} brand={{ company: lh.company, tagline: lh.tagline, address: lh.address, phone: lh.phone, email: lh.email, website: lh.website, footer: lh.footer, primary: lh.primary, accent: lh.accent, hasLogo: true }} company={await (await import("@/server/company-templates")).companyShelf(viewer)} />
     </div>
   );
 }
