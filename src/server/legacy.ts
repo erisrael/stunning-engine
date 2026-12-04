@@ -551,7 +551,7 @@ async function checkEntry(input: VideoInput, selfId: string | null, fileCount: n
     ].filter(Boolean);
     if (missing.length) throw new WorkflowError("VALIDATION", `To submit for review, fill in: ${missing.join(", ")}. Or save it as a draft.`);
     const presenters = await presenterList();
-    if (presenters.length && !presenters.some((n) => n.toLowerCase() === e.presenter!.toLowerCase())) throw new WorkflowError("VALIDATION", "Choose the presenter from the Presenters list (add them there first).");
+    if (presenters.length && !presenters.some((n) => n.toLowerCase() === e.presenter!.toLowerCase())) throw new WorkflowError("VALIDATION", "Choose the teacher from the Teachers list (add them there first).");
   }
   // Camera codes restart on every card, so a code is unique per studio and recording date.
   if (e.studio && e.recordedOn) {

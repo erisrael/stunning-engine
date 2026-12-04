@@ -27,7 +27,7 @@ export const DEFAULT_TEAM_RULES: Record<Stage, TeamRules> = {
       "The Recording lead adds the parts to record (New item, or the curriculum import) and assigns them on Assign work, with a date and a checklist per person.",
       "Booking a studio session is optional (Studio sessions). Open Home: your parts are under To do. Press Start when you begin; the timer runs while you record.",
       "Log each camera code and the raw footage link on the card, and the raw length in minutes.",
-      "Tick the checklist: presenter and script, audio, framing and light, files copied to shared storage.",
+      "Tick the checklist: teacher and script, audio, framing and light, files copied to shared storage.",
       "Press Mark done. It waits under Done, not sent, so you can still fix it.",
       "Send to lead, one at a time or all together at the end of the day.",
       "The lead approves it (Ready for handover) or returns it with a note; returned work comes back to To do with the note on the card.",

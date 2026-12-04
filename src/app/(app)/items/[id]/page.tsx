@@ -363,7 +363,7 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
                   <KeyValue label="Deliverable">{labelOf(s.lists.deliverableTypes, it.deliverable_type)}</KeyValue>
                   <KeyValue label="Content type">{labelOf(s.lists.contentTypes, it.content_type)}</KeyValue>
                   <KeyValue label="Language">{s.lists.languages.find((l) => l.code === it.language)?.label ?? it.language}</KeyValue>
-                  <KeyValue label="Teacher or presenter">{it.teacher ?? "-"}</KeyValue>
+                  <KeyValue label="Teacher">{it.teacher ?? "-"}</KeyValue>
                   <KeyValue label="Duration">
                     {it.actual_duration_min ?? "-"} min final / {it.target_duration_min ?? "-"} min target
                   </KeyValue>

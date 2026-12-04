@@ -65,7 +65,7 @@ async function main() {
   check("the month's statement counts sessions and the fee", st?.sessions === 3 && st.amount === 4500 && st.hours === 4.5, st);
   check("Finance cannot bill before it is sent", !!(await throws(() => pr.billStatement(fin, id, month))));
   await pr.sendStatement(hr, id, month);
-  check("Finance is told", !!(await get("SELECT 1 AS x FROM notifications WHERE user_id = ? AND title LIKE 'Presenter fees to pay%'", fin.id)));
+  check("Finance is told", !!(await get("SELECT 1 AS x FROM notifications WHERE user_id = ? AND title LIKE 'Teacher fees to pay%'", fin.id)));
   check("only Finance makes the bill", !!(await throws(() => pr.billStatement(hr, id, month))));
   const bill = await pr.billStatement(fin, id, month);
   const b = await get<{ amount: number; vendor_id: string }>("SELECT amount, vendor_id FROM fin_bills WHERE id = ?", bill);

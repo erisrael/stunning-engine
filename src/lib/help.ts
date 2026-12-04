@@ -509,13 +509,13 @@ export const CHAPTERS: Chapter[] = [
     key: "sessions",
     title: "Studio sessions",
     audiences: ["lead", "member", "manager"],
-    summary: "The academic manager books the studio, presenter and camera operator for the parts to record (Admin chooses who, on Studio sessions).",
+    summary: "The academic manager books the studio, teacher and camera operator for the parts to record (Admin chooses who, on Studio sessions).",
     sections: [
       {
         title: "Booking",
         steps: [
           "Studio sessions, Book a session.",
-          "Choose the day, start, length and studio, the camera operator and the presenter.",
+          "Choose the day, start, length and studio, the camera operator and the teacher.",
           "Tick the parts to record. Unassigned parts can go to the operator.",
           "Book. A studio or operator already booked then is refused; the operator is told.",
         ],

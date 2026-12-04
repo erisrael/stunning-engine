@@ -249,7 +249,7 @@ export async function setMeta(key: string, value: string) {
 }
 
 // Role and team-lead permission matrix (Admin, Roles and permissions). Missing entries fall back to defaults.
-const MATRIX_VERSION = 20;
+const MATRIX_VERSION = 21;
 // Version 2 made managers view-only, moved item creation to Admin and the Recording lead, and added sidebar switches.
 const V2_MANAGER_REMOVED: Capability[] = ["items.create", "items.plan", "items.close", "work.override", "release.emergency", "import.run", "import.stage"];
 const V2_ADMIN_ADDED: Capability[] = ["items.create", "items.plan", "items.close", "import.tracker"];
@@ -463,6 +463,20 @@ function migrateV20(stored: Partial<PermissionMatrix>): Partial<PermissionMatrix
   return out as Partial<PermissionMatrix>;
 }
 
+// v21: the Daily Parent Call Tracker. Sales agents log their calls, Operations imports and assigns, the COO sees the
+// dashboard, Admin has all four (Admin gives them to anyone else in Roles and permissions or Access by group).
+const SALESCALLS_DEFAULTS: Record<string, Capability[]> = {
+  admin: ["salescalls.log", "salescalls.manage", "salescalls.dashboard", "salescalls.setup"],
+  sales: ["salescalls.log"],
+  operations: ["salescalls.manage"],
+  coo: ["salescalls.dashboard"],
+};
+function migrateV21(stored: Partial<PermissionMatrix>): Partial<PermissionMatrix> {
+  const out: Record<string, Capability[]> = { ...(stored as Record<string, Capability[]>) };
+  for (const [k, caps] of Object.entries(SALESCALLS_DEFAULTS)) if (out[k]) out[k] = [...new Set([...out[k]!, ...caps])];
+  return out as Partial<PermissionMatrix>;
+}
+
 // Read on every request (signed-in user's permissions), so cached briefly; concurrent callers share one query.
 let matrixCache: { at: number; value: Promise<PermissionMatrix> } | null = null;
 
@@ -502,6 +516,7 @@ async function loadPermissionMatrix(): Promise<PermissionMatrix> {
   if (version < 18) stored = migrateV18(stored);
   if (version < 19) stored = migrateV19(stored);
   if (version < 20) stored = migrateV20(stored);
+  if (version < 21) stored = migrateV21(stored);
   const keys = [...new Set([...ROLES, ...STAGES.map(leadKey), ...Object.keys(stored).filter(k => /^[a-z][a-z0-9_]{1,39}$/.test(k) && Array.isArray((stored as Record<string, unknown>)[k]))])] as (keyof PermissionMatrix)[];
   const defaults: PermissionMatrix = { ...DEFAULT_PERMISSIONS, ...DEFAULT_LEAD_PERMISSIONS };
   for (const [k, caps] of Object.entries(CORR_DEFAULTS)) if (defaults[k]) defaults[k] = [...new Set([...defaults[k]!, ...caps])];

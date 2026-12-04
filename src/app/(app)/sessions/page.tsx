@@ -43,7 +43,7 @@ export default async function SessionsPage({ searchParams }: { searchParams: Pro
     <div className="space-y-4">
       <PageHeader
         title="Studio sessions"
-        description={`${plan ? "Book the studio, the camera operator and the presenter for the parts to record. The operator is told and sees the session on their Home. The academic manager runs this page." : "Your studio sessions. Mark one recorded when it is done."} ${booking === "required" ? "A part needs a session before recording starts." : "Booking is optional: a part can be recorded without one."}`}
+        description={`${plan ? "Book the studio, the camera operator and the teacher for the parts to record. The operator is told and sees the session on their Home. The academic manager runs this page." : "Your studio sessions. Mark one recorded when it is done."} ${booking === "required" ? "A part needs a session before recording starts." : "Booking is optional: a part can be recorded without one."}`}
       />
       {(can(viewer, "users.manage") || can(viewer, "settings.manage")) && <SessionsManagers config={await sessionsConfig()} people={(await userDirectory()).map((u) => ({ id: u.id, name: u.name }))} />}
       <div className="flex gap-1" role="radiogroup" aria-label="Sessions as">

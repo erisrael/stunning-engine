@@ -297,7 +297,7 @@ function DeptCard({
         {/* Teachers & Presenters in this department */}
         <div className="space-y-2 pt-3 border-t">
           <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
-            <span className="flex items-center gap-1.5"><GraduationCapIcon className="size-3.5 text-primary" /> Presenters & Teachers ({myPresenters.length})</span>
+            <span className="flex items-center gap-1.5"><GraduationCapIcon className="size-3.5 text-primary" /> Teachers ({myPresenters.length})</span>
           </div>
           {myPresenters.length > 0 ? (
             <ul className="divide-y rounded-lg border text-xs bg-muted/20">
@@ -324,16 +324,16 @@ function DeptCard({
               ))}
             </ul>
           ) : (
-            <p className="text-xs text-muted-foreground italic">No presenters or teachers assigned yet.</p>
+            <p className="text-xs text-muted-foreground italic">No teachers assigned yet.</p>
           )}
           {!archived && availablePresenters.length > 0 && (
             <div className="flex gap-2 pt-1">
               <Select value={addingPresenterId || "none"} onValueChange={(v) => setAddingPresenterId(v === "none" ? "" : v)}>
-                <SelectTrigger size="sm" className="h-8 flex-1 text-xs" aria-label={`Add a presenter/teacher to ${title}`}>
-                  <SelectValue placeholder="Add teacher or presenter…" />
+                <SelectTrigger size="sm" className="h-8 flex-1 text-xs" aria-label={`Add a teacher to ${title}`}>
+                  <SelectValue placeholder="Add a teacher…" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="none">Add teacher or presenter…</SelectItem>
+                  <SelectItem value="none">Add a teacher…</SelectItem>
                   {availablePresenters.map((pr) => (
                     <SelectItem key={pr.id} value={pr.id}>
                       {pr.name} ({pr.kind}{pr.subjects ? ` · ${pr.subjects}` : ""})

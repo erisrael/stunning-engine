@@ -393,7 +393,7 @@ export function EditDetails({
             {field("title", "Title", <Input id="ed-title" value={f.title ?? ""} onChange={(e) => set("title", e.target.value)} disabled={!isManager} />, true)}
             {field("title_am", "Title (Amharic)", <Input id="ed-title_am" lang="am" className="ethiopic" value={f.title_am ?? ""} onChange={(e) => set("title_am", e.target.value)} />, true)}
             {field("objectives", "Learning objectives", <Textarea id="ed-objectives" value={f.objectives ?? ""} onChange={(e) => set("objectives", e.target.value)} />, true)}
-            {field("teacher", "Teacher or presenter", <Input id="ed-teacher" value={f.teacher ?? ""} onChange={(e) => set("teacher", e.target.value)} />)}
+            {field("teacher", "Teacher", <Input id="ed-teacher" value={f.teacher ?? ""} onChange={(e) => set("teacher", e.target.value)} />)}
             {field("target_duration_min", "Target duration (min)", <Input id="ed-target_duration_min" type="number" value={f.target_duration_min ?? ""} onChange={(e) => set("target_duration_min", e.target.value)} disabled={!isManager} />)}
             {field("priority", "Priority", sel("priority", Object.entries(PRIORITY_LABELS)))}
             {field("complexity", "Complexity", sel("complexity", Object.entries(COMPLEXITY_LABELS)))}
@@ -781,7 +781,7 @@ export function RecordingSessionButton({ item, presenter, tz }: { item: ItemRef;
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5"><Label>Start</Label><Input type="datetime-local" value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} /></div>
             <div className="space-y-1.5"><Label>Duration (min)</Label><Input type="number" value={f.duration} onChange={(e) => setF({ ...f, duration: e.target.value })} /></div>
-            <div className="space-y-1.5"><Label>Presenter</Label><Input value={f.presenter} onChange={(e) => setF({ ...f, presenter: e.target.value })} /></div>
+            <div className="space-y-1.5"><Label>Teacher</Label><Input value={f.presenter} onChange={(e) => setF({ ...f, presenter: e.target.value })} /></div>
             <div className="space-y-1.5"><Label>Location</Label><Input value={f.location} onChange={(e) => setF({ ...f, location: e.target.value })} /></div>
             <div className="space-y-1.5 sm:col-span-2"><Label>Notes</Label><Textarea value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></div>
           </div>

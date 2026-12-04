@@ -326,7 +326,7 @@ async function sendToRecordingDetails(batchId: string) {
     if (r.presenter) await run("UPDATE items SET teacher = ?, version = version + 1, updated_at = ? WHERE id = ? AND (teacher IS NULL OR teacher = '')", r.presenter, nowIso(), r.item_id);
     const local = isoToLocalInput(r.scheduled_start, tz).replace("T", " ");
     const endIso = new Date(Date.parse(r.scheduled_start) + Number(r.duration_min) * 60e3).toISOString();
-    const line = `Studio session: ${[r.location, `${local} to ${isoToLocalInput(endIso, tz).slice(11)}`, `${Number(r.duration_min)} min`, r.presenter ? `presenter ${r.presenter}` : null].filter(Boolean).join(", ")}`;
+    const line = `Studio session: ${[r.location, `${local} to ${isoToLocalInput(endIso, tz).slice(11)}`, `${Number(r.duration_min)} min`, r.presenter ? `teacher ${r.presenter}` : null].filter(Boolean).join(", ")}`;
     const att = await get<{ id: string; notes: string | null }>(
       "SELECT a.id, a.notes FROM items i JOIN stage_attempts a ON a.id = i.current_attempt_id WHERE i.id = ? AND a.stage = 'recording'",
       r.item_id,

@@ -38,7 +38,7 @@ const ROLE_COPY: Record<string, { title: string; description: string; empty: str
   uploading: { title: "Uploading", description: "Approved masters, upload queue, failed transfers and processing checks.", empty: "No uploads waiting for you." },
   publication: { title: "Publication", description: "Lessons ready for review, approvals, the release calendar and release failures.", empty: "Nothing waiting for review or release." },
   manager: { title: "Organization overview", description: "Delivery health across stages, overdue work, blockers, unanswered questions and capacity signals.", empty: "No exceptions right now." },
-  assistant_manager: { title: "Production overview", description: "Delivery across stages (read only), studio sessions and presenters.", empty: "No exceptions right now." },
+  assistant_manager: { title: "Production overview", description: "Delivery across stages (read only), studio sessions and teachers.", empty: "No exceptions right now." },
 };
 
 // A plain boolean (not a type guard), so later code keeps the full role type.
@@ -307,7 +307,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                           <span className="min-w-0 text-xs">
                             <span className="block truncate font-medium">{x.title}</span>
                             <span className="block truncate text-muted-foreground">
-                              {x.presenter ?? "Presenter TBC"} / {x.location ?? "Studio TBC"} / {x.duration_min} min
+                              {x.presenter ?? "Teacher TBC"} / {x.location ?? "Studio TBC"} / {x.duration_min} min
                             </span>
                           </span>
                         </Link>

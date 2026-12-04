@@ -68,6 +68,7 @@ const RULES: Rule[] = [
   { prefix: "/tools", check: async (u) => (await (await import("./tools")).toolsFor(u)).apps.length > 0 },
   { prefix: "/studio", check: (u) => can(u, "studio.access") || can(u, "owners.view") },
   { prefix: "/kiosk", any: ["attendance.manage", "attendance.capture"] },
+  { prefix: "/teachers", check: (u) => ["items.plan", "hr.access", "finance.access", "team.view", "presenters.view", "presenters.register", "presenters.assign"].some((c) => can(u, c as Capability)) },
   { prefix: "/presenters", check: (u) => ["items.plan", "hr.access", "finance.access", "team.view"].some((c) => can(u, c as Capability)) },
   { prefix: "/recognition", check: async () => (await (await import("./recognition")).recognitionConfig()).enabled },
 ];
@@ -76,6 +77,8 @@ export async function canOpenPath(u: AppUser, href: string): Promise<boolean> {
   const path = href.split(/[?#]/)[0]!;
   if(path === "/admin" && new URLSearchParams(href.split("?")[1] ?? "").get("tab") !== "data") return can(u,"users.manage");
   if (!path.startsWith("/") || path.startsWith("//")) return false;
+  // Parent calls: whoever has one of its rights (Operations and the COO need not be in Sales).
+  if (path === "/sales/calls") return (["salescalls.log", "salescalls.manage", "salescalls.dashboard", "salescalls.setup"] as Capability[]).some((c) => can(u, c));
   const d = path.match(/^\/d\/([a-z0-9-]+)(?:\/(\w+))?/) ?? path.match(/^\/(dev|marketing|sales)(?:\/(\w+))?$/) ?? (path.startsWith("/operations/people") ? null : path.match(/^\/(operations)(?:\/(\w+))?$/));
   if (d) return dept(d[1]!, d[2])(u);
   // Support's lead tabs (phone menu, queues, setup…) are for support leads and Admin; agents get the desk.

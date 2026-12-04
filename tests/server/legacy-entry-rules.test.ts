@@ -74,7 +74,7 @@ async function main() {
   check("the part counts its drafts", parts.find((p) => p.id === p1.id)!.drafts === 1);
   const sub1 = await rejects(() => lg.editVideo(dawit, v.id, { cameraCode: "C0500", title: "Speed", studio, status: "submitted" }), /presenter, recording date, length \(M:S\), storage location .*, supporting resources/);
   check("submitting says every field still missing", sub1);
-  check("a presenter must come from the Presenters list", await rejects(() => lg.editVideo(dawit, v.id, { cameraCode: "C0500", title: "Speed", studio, presenter: "Someone Else", recordedOn: today, minutes: 12.5, link: "D:\\Raw\\Physics", noResources: true, status: "submitted" }), /Presenters list/));
+  check("a teacher must come from the Teachers list", await rejects(() => lg.editVideo(dawit, v.id, { cameraCode: "C0500", title: "Speed", studio, presenter: "Someone Else", recordedOn: today, minutes: 12.5, link: "D:\\Raw\\Physics", noResources: true, status: "submitted" }), /Teachers list/));
   check("a doubtful code is not submitted", await rejects(() => lg.editVideo(dawit, v.id, { cameraCode: "hello", title: "Speed", studio, presenter: "W/ro Almaz Tesfaye", recordedOn: today, minutes: 12.5, link: "D:\\Raw", noResources: true, status: "submitted" }), /does not look like a camera code/));
   check("the recording date cannot be in the future", await rejects(() => lg.editVideo(dawit, v.id, { cameraCode: "C0500", title: "Speed", studio, recordedOn: "2999-01-01", status: "draft" }), /future/));
   check("Done is refused while a draft is left", await rejects(() => lg.markDone(dawit, p1.id), /draft entries/));

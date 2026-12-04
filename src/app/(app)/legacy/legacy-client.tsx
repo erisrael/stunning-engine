@@ -506,11 +506,11 @@ function VideoDialog({ part, video, place, choices, onClose }: { part: LegacyPar
               <p className="text-[11px] text-muted-foreground">Just the topic: no grade, unit or part number.</p>
             </div>
             <div className="space-y-1">
-              <Label>Presenter{req}</Label>
+              <Label>Teacher{req}</Label>
               {presenters.length ? (
                 <Select value={f.presenter} onValueChange={(v) => setF({ ...f, presenter: v })}>
-                  <SelectTrigger aria-label="Presenter" className="w-full">
-                    <SelectValue placeholder="Choose the presenter" />
+                  <SelectTrigger aria-label="Teacher" className="w-full">
+                    <SelectValue placeholder="Choose the teacher" />
                   </SelectTrigger>
                   <SelectContent>
                     {presenters.map((n) => (
@@ -521,7 +521,7 @@ function VideoDialog({ part, video, place, choices, onClose }: { part: LegacyPar
                   </SelectContent>
                 </Select>
               ) : (
-                <Input aria-label="Presenter" value={f.presenter} onChange={set("presenter")} placeholder="Add presenters on the Presenters page" />
+                <Input aria-label="Teacher" value={f.presenter} onChange={set("presenter")} placeholder="Add teachers on the Teachers page" />
               )}
               {!video && prev?.presenter && f.presenter === prev.presenter && <p className="text-[11px] text-muted-foreground">Carried over from the previous clip.</p>}
             </div>
@@ -915,7 +915,7 @@ function VideoCard({ v, onEdit, onDelete }: { v: LegacyVideo; onEdit: () => void
         </span>
       </div>
       <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-xs">
-        <dt className="text-muted-foreground">Presenter</dt>
+        <dt className="text-muted-foreground">Teacher</dt>
         <dd className="truncate">{v.presenter ?? "-"}</dd>
         <dt className="text-muted-foreground">Studio</dt>
         <dd className="truncate">

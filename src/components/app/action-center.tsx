@@ -847,7 +847,7 @@ function ActionDialog({ kind, item, preset, onClose }: { kind: DialogKind; item:
             <Input id="dl-date" type="date" value={str("date")} onChange={(e) => set("date", e.target.value)} />
           </Field>
           <Field label="Reason" htmlFor="dl-reason">
-            <Textarea id="dl-reason" value={str("reason")} onChange={(e) => set("reason", e.target.value)} placeholder="Presenter rescheduled the recording" />
+            <Textarea id="dl-reason" value={str("reason")} onChange={(e) => set("reason", e.target.value)} placeholder="Teacher rescheduled the recording" />
           </Field>
         </div>
       );

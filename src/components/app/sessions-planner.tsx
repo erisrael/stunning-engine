@@ -357,7 +357,7 @@ export function BookDialog({
             </Select>
           </div>
           <div className="space-y-1.5 sm:col-span-2">
-            <Label htmlFor="b-pres">Presenter (teacher)</Label>
+            <Label htmlFor="b-pres">Teacher</Label>
             <Input id="b-pres" list="b-pres-list" value={f.presenter} onChange={(e) => setF({ ...f, presenter: e.target.value })} placeholder="Name" />
             <datalist id="b-pres-list">
               {presenters.map((p) => (

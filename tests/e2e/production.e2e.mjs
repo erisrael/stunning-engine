@@ -237,10 +237,10 @@ try {
   check("the card's heading is the video title, marked Draft", (await seen(shot)) && (await shot.locator("[data-legacy-shot-title]").innerText()) === "Introduction" && /Draft/.test(await shot.innerText()) && !/To be determined/.test(await shot.innerText()));
   check("the part is now in Recording", await seen(part.getByText("In Recording")));
   await shot.getByRole("button", { name: "Edit C0172 & C0173" }).click();
-  if (await v.getByRole("combobox", { name: "Presenter" }).count()) {
-    await v.getByRole("combobox", { name: "Presenter" }).click();
+  if (await v.getByRole("combobox", { name: "Teacher" }).count()) {
+    await v.getByRole("combobox", { name: "Teacher" }).click();
     await dawit.getByRole("option").first().click();
-  } else await v.getByLabel("Presenter").fill("Ato Kebede");
+  } else await v.getByLabel("Teacher").fill("Ato Kebede");
   await v.getByLabel("Length (M:S)").fill("30:00");
   await v.getByLabel("Raw footage link or path").fill("D:\\Raw\\Sky");
   await v.getByLabel(/None: this video has no supporting resources/).check();

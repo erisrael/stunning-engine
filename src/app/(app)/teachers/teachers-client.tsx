@@ -13,6 +13,8 @@ import { Switch } from "@/components/ui/switch";
 import { addReleaseAction, billStatementAction, savePresenterAction, savePresenterConfigAction, sendStatementAction } from "@/app/actions/presenters";
 import type { Presenter, PresenterConfig, Statement } from "@/server/presenters";
 import { cn } from "@/lib/utils";
+import type { TeachingPair } from "@/server/teacher-recordings";
+import { TeachingEditor, type Options } from "./recordings-client";
 
 const STATE: Record<Presenter["releaseState"], { label: string; cls: string }> = {
   valid: { label: "Release valid", cls: "bg-[#188038]/10 text-[#188038]" },
@@ -30,12 +32,12 @@ function PresenterForm({ p, onDone }: { p?: Presenter; onDone: () => void }) {
     const r = await savePresenterAction({ id: p?.id, ...f, aliases: f.aliases.split(",").map((x) => x.trim()).filter(Boolean), rate: f.rate ? Number(f.rate) : null, rateKind: f.rateKind || null, department: f.department || null });
     setBusy(false);
     if (!r.ok) return void toast.error(r.error);
-    toast.success(p ? "Saved" : "Presenter added");
+    toast.success(p ? "Saved" : "Teacher added");
     onDone();
   };
   return (
     <div className="grid gap-2 rounded-lg border p-3 text-sm sm:grid-cols-2" data-presenter-form>
-      <Input aria-label="Presenter name" placeholder="Full name (as on parts and sessions)" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
+      <Input aria-label="Teacher name" placeholder="Full name (as on parts and sessions)" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
       <select aria-label="Kind" className="h-9 rounded-md border bg-background px-2" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value as Presenter["kind"] })}>
         <option value="teacher">Teacher</option>
         <option value="guest">Guest</option>
@@ -55,7 +57,7 @@ function PresenterForm({ p, onDone }: { p?: Presenter; onDone: () => void }) {
       <Input aria-label="Fee amount" type="number" min={0} placeholder="Amount" disabled={!f.rateKind} value={f.rate} onChange={(e) => setF({ ...f, rate: e.target.value })} />
       <div className="sm:col-span-2">
         <Button size="sm" disabled={busy || !f.name.trim()} onClick={save}>
-          {busy && <Loader2Icon className="animate-spin" />} Save presenter
+          {busy && <Loader2Icon className="animate-spin" />} Save teacher
         </Button>
       </div>
     </div>
@@ -99,7 +101,7 @@ function ReleaseForm({ p, onDone }: { p: Presenter; onDone: () => void }) {
   );
 }
 
-export function PresentersClient(props: { tab: "people" | "fees"; month: string; manage: boolean; view?: boolean; finance: boolean; presenters: Presenter[]; config: PresenterConfig; statements: Statement[] }) {
+export function PresentersClient(props: { tab: "people" | "fees"; month: string; manage: boolean; view?: boolean; finance: boolean; presenters: Presenter[]; config: PresenterConfig; statements: Statement[]; teaching?: Record<string, TeachingPair[]>; options?: Options; videos?: Record<string, number> }) {
   const router = useRouter();
   const [open, setOpen] = React.useState<string | null>(null);
   const [cfg, setCfg] = React.useState(props.config);
@@ -115,17 +117,17 @@ export function PresentersClient(props: { tab: "people" | "fees"; month: string;
       <Card data-presenter-fees>
         <CardHeader>
           <CardTitle className="text-base">Fees for {props.month}</CardTitle>
-          <CardDescription>From the sessions marked recorded that month and each presenter&apos;s fee. HR or the Recording lead sends a statement to Finance; Finance makes it a bill.</CardDescription>
+          <CardDescription>From the sessions marked recorded that month and each teacher&apos;s fee. HR or the Recording lead sends a statement to Finance; Finance makes it a bill.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3 text-sm">
-          <form className="flex items-center gap-2" action="/presenters">
+          <form className="flex items-center gap-2" action="/teachers">
             <input type="hidden" name="tab" value="fees" />
             <Input aria-label="Month" type="month" name="month" defaultValue={props.month} className="w-44" />
             <Button size="sm" variant="outline" type="submit">
               Show
             </Button>
           </form>
-          {!props.statements.length && <p className="text-muted-foreground">No recorded sessions with a presenter that month.</p>}
+          {!props.statements.length && <p className="text-muted-foreground">No recorded sessions with a teacher that month.</p>}
           {props.statements.map((s) => (
             <div key={s.presenterId} className="flex flex-wrap items-center gap-2 rounded-lg border p-2" data-statement={s.presenterId}>
               <div className="min-w-0 flex-1">
@@ -158,7 +160,7 @@ export function PresentersClient(props: { tab: "people" | "fees"; month: string;
     );
   return (
     <div className="space-y-4">
-      {!props.manage && <p className="rounded-lg border bg-muted/40 p-2 text-sm">HR manages presenters. You see the list and their releases.</p>}
+      {!props.manage && <p className="rounded-lg border bg-muted/40 p-2 text-sm">HR manages teachers. You see the list, their releases and their recordings.</p>}
       {props.manage && (
       <Card>
         <CardHeader>
@@ -167,7 +169,7 @@ export function PresentersClient(props: { tab: "people" | "fees"; month: string;
         <CardContent className="flex flex-wrap items-center gap-4 text-sm">
           <div className="flex items-center gap-2">
             <Switch id="pr-req" checked={cfg.requireRelease} onCheckedChange={(v) => setCfg({ ...cfg, requireRelease: v })} />
-            <Label htmlFor="pr-req">A part cannot leave Recording without a valid release for its presenter</Label>
+            <Label htmlFor="pr-req">A part cannot leave Recording without a valid release for its teacher</Label>
           </div>
           <div className="flex items-center gap-2">
             <Label htmlFor="pr-warn">Warn</Label>
@@ -182,11 +184,11 @@ export function PresentersClient(props: { tab: "people" | "fees"; month: string;
       )}
       {props.manage && <div className="flex justify-end">
         <Button size="sm" onClick={() => setOpen(open === "new" ? null : "new")}>
-          <PlusIcon /> Add a presenter
+          <PlusIcon /> Add a teacher
         </Button>
       </div>}
       {open === "new" && <PresenterForm onDone={done} />}
-      {!props.presenters.length && <p className="text-sm text-muted-foreground">No presenters yet.</p>}
+      {!props.presenters.length && <p className="text-sm text-muted-foreground">No teachers yet.</p>}
       {props.presenters.map((p) => (
         <Card key={p.id} data-presenter={p.name}>
           <CardContent className="space-y-2 pt-4 text-sm">
@@ -215,6 +217,8 @@ export function PresentersClient(props: { tab: "people" | "fees"; month: string;
                 </>
               )}
             </div>
+            {props.options && <TeachingEditor key={JSON.stringify(props.teaching?.[p.id] ?? [])} presenterId={p.id} pairs={props.teaching?.[p.id] ?? []} options={props.options} canEdit={props.manage} />}
+            {props.videos && <p className="text-xs text-muted-foreground">{props.videos[p.id] ?? 0} videos recorded · <Link href={`/teachers?tab=recordings&teacher=${p.id}`} className="text-primary hover:underline">See their recordings</Link></p>}
             {open === `rel:${p.id}` && <ReleaseForm p={p} onDone={done} />}
             {open === `edit:${p.id}` && <PresenterForm p={p} onDone={done} />}
           </CardContent>

@@ -38,7 +38,7 @@ const DOMAINS: DomainInfo[] = [
   {
     key: "hr_personnel",
     label: "HR & Employee Records",
-    description: "Employee records, private info, documents, leave requests, leave types/balances, jobs, applicants, reviews, and presenters.",
+    description: "Employee records, private info, documents, leave requests, leave types/balances, jobs, applicants, reviews, and teachers.",
     exampleTables: "employees, leave_requests, leave_types, job_openings, applicants, presenters...",
   },
   {

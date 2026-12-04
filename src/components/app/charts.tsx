@@ -83,7 +83,7 @@ const holder = (height?: number) => <div className="w-full animate-pulse rounded
 const Bars = dynamic(() => import("./charts-draw").then((m) => m.BarsChart), { ssr: false, loading: () => holder() });
 const Lines = dynamic(() => import("./charts-draw").then((m) => m.LinesChart), { ssr: false, loading: () => holder() });
 
-export function BarsChart(props: ChartProps & { stacked?: boolean; horizontal?: boolean }) {
+export function BarsChart(props: ChartProps & { stacked?: boolean; horizontal?: boolean; labelWidth?: number }) {
   return <div style={{ minHeight: props.height ?? 220 }}><Bars {...props} /></div>;
 }
 

@@ -1,4 +1,4 @@
-// Presenters, releases and fees (Phase 16.1).
+// Presenters (shown as Teachers since v99), releases and fees (Phase 16.1).
 // - Presenters (teachers, guests, students) with contact, subjects, the names they appear under on parts and
 //   sessions (the part's Teacher and the session's Presenter), and a fee: per session, per part or per hour.
 // - Releases: the signed consent to be filmed and for the videos to be used (where, until when), with the scanned
@@ -39,7 +39,7 @@ export const seesPresenters = (u: AppUser) => canAssignPresenters(u) || can(u, "
 const seesFees = (u: AppUser) => can(u, "users.manage") || can(u, "hr.access");
 const canFinance = (u: AppUser) => can(u, "finance.access");
 function need(u: AppUser) {
-  if (!canPresenters(u)) throw new WorkflowError("FORBIDDEN", "HR manages presenters.");
+  if (!canPresenters(u)) throw new WorkflowError("FORBIDDEN", "HR manages teachers.");
 }
 
 export async function presenterConfig(): Promise<PresenterConfig> {
@@ -56,7 +56,7 @@ export async function savePresenterConfig(user: AppUser, input: Partial<Presente
     nowIso(),
     user.id,
   );
-  await audit({ actor: user }, { action: "settings.presenters", summary: `${user.name} ${next.requireRelease ? "required" : "stopped requiring"} presenter releases before parts leave Recording` });
+  await audit({ actor: user }, { action: "settings.presenters", summary: `${user.name} ${next.requireRelease ? "required" : "stopped requiring"} teacher releases before parts leave Recording` });
 }
 
 const today = () => nowIso().slice(0, 10);
@@ -79,7 +79,7 @@ function stateOf(r: { expires_on: string | null } | undefined | null, warnDays: 
 }
 
 export async function listPresenters(user: AppUser): Promise<Presenter[]> {
-  if (!seesPresenters(user)) throw new WorkflowError("FORBIDDEN", "HR and the production team leads see presenters.");
+  if (!seesPresenters(user)) throw new WorkflowError("FORBIDDEN", "HR and the production team leads see teachers.");
   const cfg = await presenterConfig();
   const rows = await all<Row>("SELECT * FROM presenters ORDER BY active DESC, name");
   const out: Presenter[] = [];
@@ -109,9 +109,9 @@ export async function deptPresenters(dept: string): Promise<{ id: string; name: 
 }
 
 export async function setPresenterDepartment(user: AppUser, presenterId: string, dept: string | null) {
-  if (!canAssignPresenters(user)) throw new WorkflowError("FORBIDDEN", "Only HR, Admin and people allowed to assign presenters assign them to departments.");
+  if (!canAssignPresenters(user)) throw new WorkflowError("FORBIDDEN", "Only HR, Admin and people allowed to assign teachers assign them to departments.");
   const p = await get<{ name: string }>("SELECT name FROM presenters WHERE id = ?", presenterId);
-  if (!p) throw new WorkflowError("NOT_FOUND", "Presenter not found.");
+  if (!p) throw new WorkflowError("NOT_FOUND", "Teacher not found.");
   await run("UPDATE presenters SET department = ?, updated_at = ? WHERE id = ?", dept || null, nowIso(), presenterId);
   await audit({ actor: user }, { action: "presenter.department", summary: `${user.name} assigned ${p.name} to department ${dept || "none"}` });
   return true;
@@ -122,10 +122,10 @@ export async function savePresenter(user: AppUser, input: { id?: string | null; 
   // Taking someone off the list is its own permission for people who only register presenters.
   if (input.id && input.active === false && !can(user, "users.manage") && !can(user, "hr.access") && !can(user, "presenters.remove")) {
     const was = await get<{ active: number }>("SELECT active FROM presenters WHERE id = ?", input.id);
-    if (was && Number(was.active)) throw new WorkflowError("FORBIDDEN", "Taking a presenter off the list needs the Remove permission (Roles and permissions, Presenters).");
+    if (was && Number(was.active)) throw new WorkflowError("FORBIDDEN", "Taking a teacher off the list needs the Remove permission (Roles and permissions, Teachers).");
   }
   const name = String(input.name ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
-  if (!name) throw new WorkflowError("VALIDATION", "Give the presenter's name.");
+  if (!name) throw new WorkflowError("VALIDATION", "Give the teacher's name.");
   const kind = ["teacher", "guest", "student"].includes(String(input.kind)) ? input.kind! : "teacher";
   const rateKind = ["session", "part", "hour"].includes(String(input.rateKind)) ? input.rateKind! : null;
   const rate = rateKind && Number(input.rate) > 0 ? Math.round(Number(input.rate) * 100) / 100 : null;
@@ -139,13 +139,13 @@ export async function savePresenter(user: AppUser, input: { id?: string | null; 
   }
   const id = uid("prs_");
   await run("INSERT INTO presenters (id, name, kind, phone, email, subjects, aliases, rate_kind, rate, department, active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", id, ...vals, now, now);
-  await audit({ actor: user }, { action: "presenter.created", summary: `${user.name} added the presenter ${name}` });
+  await audit({ actor: user }, { action: "presenter.created", summary: `${user.name} added the teacher ${name}` });
   return id;
 }
 
 export async function addRelease(user: AppUser, presenterId: string, input: { signedOn: string; expiresOn?: string | null; scope?: string | null; file?: { name: string; mime: string; base64: string } | null }) {
   need(user);
-  if (!(await get("SELECT 1 AS x FROM presenters WHERE id = ?", presenterId))) throw new WorkflowError("NOT_FOUND", "Presenter not found.");
+  if (!(await get("SELECT 1 AS x FROM presenters WHERE id = ?", presenterId))) throw new WorkflowError("NOT_FOUND", "Teacher not found.");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.signedOn ?? "")) throw new WorkflowError("VALIDATION", "Give the date it was signed.");
   const exp = input.expiresOn && /^\d{4}-\d{2}-\d{2}$/.test(input.expiresOn) ? input.expiresOn : null;
   if (exp && exp < input.signedOn) throw new WorkflowError("VALIDATION", "It cannot end before it was signed.");
@@ -189,9 +189,9 @@ export async function releaseRequirement(item: { teacher: string | null }, prese
   const cfg = await presenterConfig();
   if (!cfg.requireRelease) return null;
   const who = presenterOnSession || item.teacher;
-  if (!who) return { key: "release", label: "The presenter's name on the part (Teacher), with a signed release", met: false };
+  if (!who) return { key: "release", label: "The teacher's name on the part (Teacher), with a signed release", met: false };
   const p = await presenterByName(who);
-  if (!p) return { key: "release", label: `A signed release for ${who} (add them in Presenters)`, met: false };
+  if (!p) return { key: "release", label: `A signed release for ${who} (add them in Teachers)`, met: false };
   const st = stateOf(await latestRelease(p.id), cfg.warnDays);
   return { key: "release", label: `A valid signed release for ${p.name}${st === "expired" ? " (it has expired)" : ""}`, met: st === "valid" || st === "expiring" };
 }
@@ -211,7 +211,7 @@ export async function releaseChecks() {
     if (st !== "expiring" && st !== "expired") continue;
     await notify(
       to,
-      { type: "hr", title: st === "expired" ? `${p.name}'s release has expired` : `${p.name}'s release ends on ${rel!.expires_on}`, body: "Renew it in Presenters; parts cannot leave Recording without a valid release when that is required.", link: "/presenters", dedupeKey: `release:${rel!.id}:${st}` },
+      { type: "hr", title: st === "expired" ? `${p.name}'s release has expired` : `${p.name}'s release ends on ${rel!.expires_on}`, body: "Renew it in Teachers; parts cannot leave Recording without a valid release when that is required.", link: "/teachers", dedupeKey: `release:${rel!.id}:${st}` },
       nowIso(),
     );
     n++;
@@ -258,8 +258,8 @@ export async function statements(user: AppUser, month: string): Promise<Statemen
 export async function sendStatement(user: AppUser, presenterId: string, month: string) {
   need(user);
   const st = (await statements(user, month)).find((s) => s.presenterId === presenterId);
-  if (!st) throw new WorkflowError("NOT_FOUND", "Nothing recorded for this presenter that month.");
-  if (!st.amount) throw new WorkflowError("VALIDATION", "Set the presenter's fee first.");
+  if (!st) throw new WorkflowError("NOT_FOUND", "Nothing recorded for this teacher that month.");
+  if (!st.amount) throw new WorkflowError("VALIDATION", "Set the teacher's fee first.");
   if (st.status !== "open") throw new WorkflowError("INVALID_STATE", "Already sent.");
   await run(
     "INSERT INTO presenter_statements (presenter_id, month, amount, status, sent_by, sent_at) VALUES (?, ?, ?, 'sent', ?, ?) ON CONFLICT (presenter_id, month) DO UPDATE SET amount = excluded.amount, status = 'sent', sent_by = excluded.sent_by, sent_at = excluded.sent_at",
@@ -270,7 +270,7 @@ export async function sendStatement(user: AppUser, presenterId: string, month: s
     nowIso(),
   );
   const finance = (await all<{ user_id: string }>("SELECT DISTINCT user_id FROM role_assignments WHERE role IN ('finance_manager','accountant')")).map((r) => r.user_id);
-  await notify(finance, { type: "hr", title: `Presenter fees to pay: ${st.name}, ${month}`, body: `${st.amount.toLocaleString()} for ${st.sessions} sessions. Make it a bill in Presenters.`, link: "/presenters?tab=fees" }, nowIso());
+  await notify(finance, { type: "hr", title: `Teacher fees to pay: ${st.name}, ${month}`, body: `${st.amount.toLocaleString()} for ${st.sessions} sessions. Make it a bill in Teachers.`, link: "/teachers?tab=fees" }, nowIso());
 }
 
 export async function billStatement(user: AppUser, presenterId: string, month: string) {
@@ -286,7 +286,7 @@ export async function billStatement(user: AppUser, presenterId: string, month: s
     vendor = await find();
   }
   const vendorId = vendor!.id;
-  const billId = await saveBill(user, { vendorId, number: `FEE-${month}-${p.name.slice(0, 12).toUpperCase().replace(/\W+/g, "")}`, date: nowIso().slice(0, 10), amount: Number(s.amount), description: `Presenter fees ${month}: ${p.name}`, department: "Production" });
+  const billId = await saveBill(user, { vendorId, number: `FEE-${month}-${p.name.slice(0, 12).toUpperCase().replace(/\W+/g, "")}`, date: nowIso().slice(0, 10), amount: Number(s.amount), description: `Teacher fees ${month}: ${p.name}`, department: "Production" });
   await run("UPDATE presenter_statements SET status = 'billed', bill_id = ? WHERE presenter_id = ? AND month = ?", billId, presenterId, month);
   return billId;
 }

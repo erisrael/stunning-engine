@@ -76,7 +76,7 @@ export const PURGE_DOMAINS: Record<PurgeCategory, { label: string; description: 
   },
   hr_personnel: {
     label: "HR & Employee Records",
-    description: "Employee records, private info, documents, leave requests, leave types/balances, jobs, applicants, reviews, and presenters.",
+    description: "Employee records, private info, documents, leave requests, leave types/balances, jobs, applicants, reviews, and teachers.",
     tables: [
       "employee_documents", "employee_private", "employees", "leave_entries", "leave_requests", "leave_adjustments",
       "leave_queries", "leave_types", "equipment_events", "equipment", "scorecards", "interviews", "applicant_files",

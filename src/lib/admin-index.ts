@@ -6,7 +6,7 @@ export const ADMIN_INDEX: AdminEntry[] = [
   // People & roles
   { tab: "people", group: "People & roles", label: "People", description: "Add, edit and deactivate accounts; reset passwords; who can see whom.", keywords: "user account staff invite deactivate password reset phone email title capacity hours visibility directory", need: "users" },
   { tab: "teams", group: "People & roles", label: "Teams", description: "Stage teams, their leads and own-work-only people.", keywords: "team lead recording editing uploading publication own work", need: "users" },
-  { tab: "departments", group: "People & roles", label: "Departments", description: "Departments, custom departments and their people and presenters.", keywords: "department custom archive presenter teacher member", need: "users" },
+  { tab: "departments", group: "People & roles", label: "Departments", description: "Departments, custom departments and their people and teachers.", keywords: "department custom archive presenter teacher member", need: "users" },
   { tab: "access-groups", group: "People & roles", label: "Access by group", description: "Give rights (Tools hub, Correspondence, approving, exporting) to a department, its heads or leads, a team, team leads or a person.", keywords: "group department team lead head person tools correspondence approval access grant", need: "users" },
   { tab: "permissions", group: "People & roles", label: "Roles & permissions", description: "What each role may do, as a matrix.", keywords: "role permission capability matrix rights manager admin", need: "users" },
   { tab: "access", group: "People & roles", label: "Access", description: "Grades and subjects each person works on.", keywords: "scope grade subject access limit", need: "users" },

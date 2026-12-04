@@ -108,7 +108,7 @@ export function SessionsTable(props: {
             Show
           </Button>
         </form>
-        <Input value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} placeholder="Search presenter, part, note…" className="h-8 w-52 text-xs" aria-label="Search sessions" />
+        <Input value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} placeholder="Search teacher, part, note…" className="h-8 w-52 text-xs" aria-label="Search sessions" />
         <select aria-label="Status" className={sel} value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>
           <option value="">Every status</option>
           <option value="scheduled">Booked</option>
@@ -187,7 +187,7 @@ export function SessionsTable(props: {
               <th className="px-2 py-2">Day</th>
               <th className="px-2 py-2">Time</th>
               <th className="px-2 py-2">Studio</th>
-              <th className="px-2 py-2">Presenter</th>
+              <th className="px-2 py-2">Teacher</th>
               <th className="px-2 py-2">Operator</th>
               <th className="px-2 py-2">Parts</th>
               <th className="px-2 py-2">Status</th>
@@ -345,7 +345,7 @@ export function ImportDialog({ onClose, studios, staff, candidates }: { onClose:
         <DialogHeader>
           <DialogTitle>Import studio sessions</DialogTitle>
           <DialogDescription>
-            One row per session: date, start, minutes, studio, presenter, operator (name or email), parts (codes separated by ;), status (booked, recorded or cancelled) and a note. A row with a session_id (from Export) changes that session.
+            One row per session: date, start, minutes, studio, presenter (the teacher), operator (name or email), parts (codes separated by ;), status (booked, recorded or cancelled) and a note. A row with a session_id (from Export) changes that session.
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-wrap items-center gap-2">
@@ -376,7 +376,7 @@ export function ImportDialog({ onClose, studios, staff, candidates }: { onClose:
                   <th className="px-2 py-1.5">Does</th>
                   <th className="px-2 py-1.5">Day and time</th>
                   <th className="px-2 py-1.5">Studio</th>
-                  <th className="px-2 py-1.5">Presenter · operator</th>
+                  <th className="px-2 py-1.5">Teacher · operator</th>
                   <th className="px-2 py-1.5">Parts</th>
                   <th className="px-2 py-1.5">Problems</th>
                 </tr>

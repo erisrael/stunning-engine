@@ -17,6 +17,7 @@ export function BarsChart({
   height = 220,
   horizontal = false,
   unit,
+  labelWidth = 92,
 }: {
   data: Record<string, string | number | null>[];
   xKey: string;
@@ -25,6 +26,8 @@ export function BarsChart({
   height?: number;
   horizontal?: boolean;
   unit?: string;
+  // Width of the category labels of a horizontal chart.
+  labelWidth?: number;
 }) {
   const cfg = config(series);
   const valueFormatter = unit !== undefined ? (v: number) => `${v}${unit}` : undefined;
@@ -35,7 +38,7 @@ export function BarsChart({
         {horizontal ? (
           <>
             <XAxis type="number" tickLine={false} axisLine={false} fontSize={11} allowDecimals={false} />
-            <YAxis type="category" dataKey={xKey} tickLine={false} axisLine={false} fontSize={11} width={92} />
+            <YAxis type="category" dataKey={xKey} tickLine={false} axisLine={false} fontSize={11} width={labelWidth} />
           </>
         ) : (
           <>

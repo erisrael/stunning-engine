@@ -2,7 +2,7 @@
 // All instants are stored as ISO-8601 UTC strings. Boolean flags are integers (0 or 1).
 // Statements are idempotent so the schema can be applied on every start.
 
-export const SCHEMA_VERSION = 98;
+export const SCHEMA_VERSION = 99;
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS settings (
@@ -5034,6 +5034,126 @@ CREATE TABLE IF NOT EXISTS role_changes (
 );
 CREATE INDEX IF NOT EXISTS idx_role_changes_user ON role_changes(user_id, status);
 
+-- v99: Daily Parent Call Tracker (Sales). Operations imports a student, parent or mixed list exported from the CMS
+-- (a batch per import, stamped with its date), assigns it to sales agents, and agents log one row per call attempt
+-- with the fields of the MySeed Academy Daily Parent Call Tracker (v5) workbook. New tables only.
+-- Rollback for all of v99 (nothing older reads these six tables; existing data is untouched):
+--   DROP TABLE IF EXISTS call_attempts, call_moves, call_contacts, call_batches, item_presenters, presenter_teaching
+CREATE TABLE IF NOT EXISTS call_batches (
+  id TEXT PRIMARY KEY,
+  import_date TEXT NOT NULL,
+  list_kind TEXT NOT NULL DEFAULT 'mixed',
+  file_name TEXT,
+  row_count INTEGER NOT NULL DEFAULT 0,
+  created_count INTEGER NOT NULL DEFAULT 0,
+  skipped_count INTEGER NOT NULL DEFAULT 0,
+  assign_mode TEXT,
+  note TEXT,
+  imported_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_call_batches_date ON call_batches(import_date);
+
+-- One person to call. status: open (on an agent's list), unpicked (the last call was not answered; waits for
+-- Operations to send it back), closed (Closed - Won or Closed - Lost). attempts counts every call made.
+CREATE TABLE IF NOT EXISTS call_contacts (
+  id TEXT PRIMARY KEY,
+  batch_id TEXT NOT NULL REFERENCES call_batches(id) ON DELETE CASCADE,
+  registered_as TEXT NOT NULL DEFAULT 'parent',
+  student_name TEXT,
+  parent_name TEXT,
+  phone TEXT NOT NULL,
+  phone_alt TEXT,
+  phone_key TEXT NOT NULL,
+  children INTEGER,
+  grade TEXT,
+  extra TEXT NOT NULL DEFAULT '{}',
+  assigned_to TEXT REFERENCES users(id) ON DELETE SET NULL,
+  assigned_at TEXT,
+  status TEXT NOT NULL DEFAULT 'open',
+  last_result TEXT,
+  outcome TEXT,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  recalls INTEGER NOT NULL DEFAULT 0,
+  last_called_at TEXT,
+  follow_up_date TEXT,
+  closed_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (batch_id, phone_key)
+);
+CREATE INDEX IF NOT EXISTS idx_call_contacts_agent ON call_contacts(assigned_to, status);
+CREATE INDEX IF NOT EXISTS idx_call_contacts_phone ON call_contacts(phone_key);
+CREATE INDEX IF NOT EXISTS idx_call_contacts_status ON call_contacts(status, batch_id);
+
+-- One row per call attempt (the workbook's Daily Parent Call Log). The workbook's fields are columns; questions
+-- Admin adds later are kept in answers (JSON).
+CREATE TABLE IF NOT EXISTS call_attempts (
+  id TEXT PRIMARY KEY,
+  contact_id TEXT NOT NULL REFERENCES call_contacts(id) ON DELETE CASCADE,
+  batch_id TEXT NOT NULL REFERENCES call_batches(id) ON DELETE CASCADE,
+  agent_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  attempt_no INTEGER NOT NULL,
+  called_at TEXT NOT NULL,
+  call_date TEXT NOT NULL,
+  call_result TEXT NOT NULL,
+  children INTEGER,
+  grade TEXT,
+  heard_from TEXT,
+  reason_not_started TEXT,
+  benefits_explained TEXT,
+  plan_offered TEXT,
+  demo_offered TEXT,
+  finish_together TEXT,
+  plan_chosen TEXT,
+  amount DOUBLE PRECISION,
+  outcome TEXT,
+  reason_lost TEXT,
+  follow_up_date TEXT,
+  notes TEXT,
+  answers TEXT NOT NULL DEFAULT '{}',
+  layout TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_call_attempts_contact ON call_attempts(contact_id, attempt_no);
+CREATE INDEX IF NOT EXISTS idx_call_attempts_date ON call_attempts(call_date, agent_id);
+
+-- Every assignment change: first assignment, reassignment, rebalancing, sending an unpicked contact back.
+CREATE TABLE IF NOT EXISTS call_moves (
+  id TEXT PRIMARY KEY,
+  contact_id TEXT NOT NULL REFERENCES call_contacts(id) ON DELETE CASCADE,
+  batch_id TEXT NOT NULL REFERENCES call_batches(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  from_user TEXT REFERENCES users(id) ON DELETE SET NULL,
+  to_user TEXT REFERENCES users(id) ON DELETE SET NULL,
+  reason TEXT,
+  actor_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_call_moves_contact ON call_moves(contact_id, at);
+CREATE INDEX IF NOT EXISTS idx_call_moves_at ON call_moves(at);
+
+-- v99: teachers (the presenters) and the grades and courses each one teaches.
+CREATE TABLE IF NOT EXISTS presenter_teaching (
+  presenter_id TEXT NOT NULL REFERENCES presenters(id) ON DELETE CASCADE,
+  grade_id TEXT NOT NULL REFERENCES grades(id) ON DELETE CASCADE,
+  subject_id TEXT NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
+  created_by TEXT,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (presenter_id, grade_id, subject_id)
+);
+
+-- v99: which teacher a recorded part (item) belongs to, as mapped by hand. Read alongside the parts; nothing on the
+-- part, its sessions or its publication is changed. Without a row here a part's teacher is found by the name on it
+-- (Teacher on the part, Presenter on its sessions). presenter_id NULL records "no teacher of ours" for that part.
+CREATE TABLE IF NOT EXISTS item_presenters (
+  item_id TEXT PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
+  presenter_id TEXT REFERENCES presenters(id) ON DELETE CASCADE,
+  mapped_by TEXT,
+  mapped_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_item_presenters_presenter ON item_presenters(presenter_id);
+
 `;
 
 // Tables in dependency order; used to empty the workspace and to export or restore backups.
@@ -5359,4 +5479,10 @@ export const TABLES = [
   "corr_attachments",
   "corr_dispatches",
   "role_changes",
+  "call_batches",
+  "call_contacts",
+  "call_attempts",
+  "call_moves",
+  "presenter_teaching",
+  "item_presenters",
 ] as const;

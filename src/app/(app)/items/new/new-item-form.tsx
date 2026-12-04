@@ -198,7 +198,7 @@ export function NewItemForm({ o }: { o: Opts }) {
             {field("deliverableType", "Deliverable type", sel("deliverableType", o.lists.deliverableTypes.map((d) => ({ value: d.key, label: d.label }))))}
             {field("contentType", "Content type", sel("contentType", o.lists.contentTypes.map((d) => ({ value: d.key, label: d.label }))))}
             {field("language", "Language", sel("language", o.lists.languages.map((d) => ({ value: d.code, label: d.label }))))}
-            {field("teacher", "Teacher or presenter", <Input id="n-teacher" value={f.teacher ?? ""} onChange={(e) => set("teacher", e.target.value)} />, "Metadata only; presenters do not need accounts.")}
+            {field("teacher", "Teacher", <Input id="n-teacher" value={f.teacher ?? ""} onChange={(e) => set("teacher", e.target.value)} />, "Metadata only; teachers do not need accounts.")}
             {field("target", "Target duration (min)", <Input id="n-target" type="number" min={1} value={f.target ?? ""} onChange={(e) => set("target", e.target.value)} />)}
             {field("complexity", "Complexity", sel("complexity", Object.entries(COMPLEXITY_LABELS).map(([value, label]) => ({ value, label }))))}
             {field("complexityNote", "Complexity justification", <Input id="n-complexityNote" value={f.complexityNote ?? ""} onChange={(e) => set("complexityNote", e.target.value)} placeholder="Two demonstrations and animated diagrams" />, undefined, true)}

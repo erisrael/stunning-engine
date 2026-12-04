@@ -20,3 +20,17 @@ export async function sendStatementAction(presenterId: string, month: string) {
 export async function billStatementAction(presenterId: string, month: string) {
   return wrap(async () => pr.billStatement(await requireViewer(), presenterId, month));
 }
+
+// Teachers: the grades and courses they teach, and which recordings are theirs (read only for production).
+export async function setTeachingAction(presenterId: string, pairs: { gradeId: string; subjectId: string }[]) {
+  const tr = await import("@/server/teacher-recordings");
+  return wrap(async () => tr.setTeaching(await requireViewer(), presenterId, pairs));
+}
+export async function mapRecordingsAction(itemIds: string[], presenterId: string | null | "auto") {
+  const tr = await import("@/server/teacher-recordings");
+  return wrap(async () => tr.mapRecordings(await requireViewer(), itemIds, presenterId));
+}
+export async function confirmNameMatchesAction() {
+  const tr = await import("@/server/teacher-recordings");
+  return wrap(async () => tr.confirmNameMatches(await requireViewer()));
+}
