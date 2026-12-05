@@ -347,6 +347,23 @@ export const DEFAULT_PERMISSIONS: Record<Role, Capability[]> = {
   ],
 };
 
+// The COO also has every right of the Operations role (the operations team lead's) and the Owner role, all of
+// Parent calls but logging calls (the COO is not a sales agent), and correspondence as both have it: writing letters
+// and the directory (Operations) and every letter and the audit (Owner).
+DEFAULT_PERMISSIONS.coo = [
+  ...new Set<Capability>([
+    ...DEFAULT_PERMISSIONS.coo,
+    ...DEFAULT_PERMISSIONS.operations,
+    ...DEFAULT_PERMISSIONS.owner,
+    "salescalls.manage",
+    "salescalls.setup",
+    "corr.create",
+    "corr.directory",
+    "corr.view_all",
+    "corr.audit",
+  ]),
+];
+
 // Everyone gets the Tools hub by default (Admin narrows it per app and role in Admin, Tools hub). New arrays, so
 // the lists that several roles share are not changed.
 for (const r of Object.keys(DEFAULT_PERMISSIONS) as Role[]) if (!DEFAULT_PERMISSIONS[r].includes("tools.use")) DEFAULT_PERMISSIONS[r] = [...DEFAULT_PERMISSIONS[r], "tools.use"];

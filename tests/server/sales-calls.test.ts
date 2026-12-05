@@ -36,11 +36,20 @@ async function main() {
   // ---------------------------------------------------------------- permissions (defaults and the v21 upgrade)
   check("sales agents may log calls", a1.perms.includes("salescalls.log") && !a1.perms.includes("salescalls.manage"));
   check("Operations may import and assign, not log", ops.perms.includes("salescalls.manage") && !ops.perms.includes("salescalls.log"));
-  check("the COO sees the dashboard", coo.perms.includes("salescalls.dashboard") && !coo.perms.includes("salescalls.manage"));
+  check(
+    "the COO has the dashboard, import and assign, and the form setup, not logging",
+    ["dashboard", "manage", "setup"].every((k) => coo.perms.includes(`salescalls.${k}` as never)) && !coo.perms.includes("salescalls.log"),
+  );
+  {
+    const { getPermissionMatrix } = await import("../../src/server/settings");
+    const m = await getPermissionMatrix();
+    const missing = [...m.operations!, ...m.owner!].filter((c) => !m.coo!.includes(c));
+    check("the COO has every right of Operations and Owner (v22)", missing.length === 0, missing);
+  }
   check("Admin has all four", ["log", "manage", "dashboard", "setup"].every((k) => admin.perms.includes(`salescalls.${k}` as never)));
   const table0 = { headings: ["Parent Name", "Phone Number"], rows: [["Abebe", "0911000001"]] };
   check("an agent cannot import", !!(await throws(() => sc.previewImport(a1, table0, { listKind: "parent" }))));
-  check("the COO cannot import", !!(await throws(() => sc.commitImport(coo, table0, { listKind: "parent" }))));
+  check("the COO may preview an import", !(await throws(() => sc.previewImport(coo, table0, { listKind: "parent" }))));
   check("someone else cannot import", !!(await throws(() => sc.previewImport(dev, table0, { listKind: "parent" }))));
   check("an agent cannot open the dashboard", !!(await throws(() => sc.callDashboard(a1, {}))));
   check("someone else has no call list", !!(await throws(() => sc.myCalls(dev, {}))));

@@ -151,6 +151,9 @@ const VIEW_PATHS: { href: string; cap: Capability }[] = [
   { href: "/calendar", cap: "nav.calendar" },
 ];
 
+// Parent calls (the Daily Parent Call Tracker) sits in Sales & Outreach; anyone with one of its rights sees it there.
+const CALL_CAPS: Capability[] = ["salescalls.log", "salescalls.manage", "salescalls.dashboard", "salescalls.setup"];
+
 // The views of a department, folded under it for people who oversee several departments.
 const deptViews = (base: string, extra: { label: string; view: string }[] = [], configure = false) => [
   { label: "Home", href: base },
@@ -213,6 +216,7 @@ function homeGroups(h: HomeDept, viewerId: string): { label: string; items: NavI
       items: [
         { href: b, label: "Home", icon: HomeIcon, exact: true },
         { href: `${b}/board?assignee=${viewerId}`, label: "My board", icon: UserCheckIcon, exact: true },
+        ...(b === "/sales" ? [{ href: "/sales/calls", label: "Parent calls", icon: PhoneCallIcon, cap: CALL_CAPS }] : []),
       ],
     },
     {
@@ -355,6 +359,7 @@ export function AppSidebar({
   const has = (c: Capability) => perms.includes(c);
   const allowed = (cap?: NavItem["cap"]) => !cap || (Array.isArray(cap) ? cap.some(has) : has(cap));
   const lead = has("team.view");
+  const salesDept = has("sales.access") || has("owners.view");
   const staff = !has("nav.overview") && !has("company.view");
   const views = VIEW_PATHS.filter((v) => has(v.cap));
 
@@ -455,7 +460,6 @@ export function AppSidebar({
         ...(approver || counts.approvals > 0 ? [{ href: "/approvals", label: "Approvals", icon: CheckCheckIcon, badge: counts.approvals }] : []),
         ...(!lead && !home ? [{ href: "/team", label: "My effort", icon: UsersIcon, cap: "nav.team" as Capability }] : []),
         { href: "/questions", label: "Questions", icon: MessageCircleQuestionIcon, badge: counts.questions, cap: "nav.questions" },
-        { href: "/sales/calls", label: "Parent calls", icon: PhoneCallIcon, cap: ["salescalls.log", "salescalls.manage", "salescalls.dashboard", "salescalls.setup"] as Capability[] },
         ...(counts.mailbox ? [{ href: "/email", label: "Email", icon: MailIcon, badge: counts.mail ?? 0, sub: emailSub }] : [{ href: "/email", label: "Email", icon: MailIcon, cap: ["email.send", "email.manage"] as Capability[], sub: emailSub }]),
         ...(home ? [{ href: "/people", label: "People", icon: UsersRoundIcon }] : []),
       ],
@@ -472,7 +476,9 @@ export function AppSidebar({
         { href: "/dev", label: "Dev team", icon: CodeIcon, cap: ["dev.access", "owners.view"], sub: deptViews("/dev", [{ label: "Sprint", view: "sprint" }, { label: "Repositories", view: "repos" }, { label: "Roadmap", view: "roadmap" }, { label: "Specs and docs", view: "docs" }, { label: "Releases and quality", view: "tools" }], has("users.manage")) },
         { href: "/studio", label: "Studio", icon: BookOpenIcon, cap: ["studio.access", "owners.view"], sub: [{ label: "Home", href: "/studio" }, { label: "Data Manager", href: "/studio/data" }] },
         { href: "/marketing", label: "Marketing", icon: MegaphoneIcon, cap: ["marketing.access", "owners.view"], sub: deptViews("/marketing", [], has("users.manage")) },
-        { href: "/sales", label: "Sales & Outreach", icon: HandshakeIcon, cap: ["sales.access", "owners.view"], sub: deptViews("/sales", [], has("users.manage")) },
+        salesDept
+          ? { href: "/sales", label: "Sales & Outreach", icon: HandshakeIcon, sub: [...deptViews("/sales", [], has("users.manage")), ...(CALL_CAPS.some(has) ? [{ label: "Parent calls", href: "/sales/calls" }] : [])] }
+          : { href: "/sales/calls", label: "Sales & Outreach", icon: HandshakeIcon, cap: CALL_CAPS, sub: [{ label: "Parent calls", href: "/sales/calls" }] },
         { href: "/operations", label: "Operations", icon: WrenchIcon, cap: ["operations.access", "owners.view"], sub: [...deptViews("/operations", [], has("users.manage")), ...(peopleOps ? [{ label: "People operations", href: "/operations/people" }] : [])] },
         ...customDepts.map((d) => ({ href: `/d/${d.key}`, label: d.title, icon: BriefcaseIcon, sub: deptViews(`/d/${d.key}`, [], has("users.manage")) })),
         {
